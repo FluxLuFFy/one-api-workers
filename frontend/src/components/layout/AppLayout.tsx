@@ -184,7 +184,7 @@ export function AppLayout({ children }: AppLayoutProps) {
           </div>
         </header>
 
-        <main className="flex-1 bg-background gradient-mesh">
+        <main className="flex-1 bg-background">
           <div className="mx-auto max-w-7xl w-full">
             {children}
           </div>

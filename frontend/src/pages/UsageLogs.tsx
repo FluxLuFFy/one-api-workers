@@ -532,7 +532,7 @@ export function UsageLogs() {
 
           {selectedItem && (
             <div className="max-h-[70vh] space-y-4 overflow-y-auto pr-1">
-              <section className="overflow-hidden rounded-xl bg-gradient-to-tr from-slate-950 via-slate-500 to-slate-800 p-5 text-slate-50">
+              <section className="overflow-hidden rounded-xl bg-card border p-5 text-slate-50">
                 <div className="flex flex-col gap-4 xl:flex-row xl:justify-between">
                   <div className="min-w-0 flex-1 flex flex-col">
                     <div className="flex flex-wrap items-center gap-2">

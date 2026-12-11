@@ -89,7 +89,7 @@ export function TrendBarChart({
                       </div>
                       <div className="absolute inset-0 ring-1 ring-sky-400/0 transition-all duration-300 group-focus-visible:ring-sky-400/30" />
                       <div
-                        className="relative z-10 w-full bg-gradient-to-t from-sky-500 to-cyan-400 transition-all duration-300 group-hover:from-sky-400 group-hover:to-cyan-300 group-focus-visible:from-sky-400 group-focus-visible:to-cyan-300"
+                        className="relative z-10 w-full bg-primary/80 transition-all duration-300 group-hover:bg-primary group-focus-visible:bg-primary"
                         style={{ height: `${barHeight}%` }}
                       />
                     </div>

@@ -227,7 +227,6 @@
   }
 
   /* Subtle top glow, purple only as an accent wash */
-  .gradient-mesh { background: radial-gradient(ellipse 60% 320px at 50% -80px, hsl(252 79% 69% / 0.07), transparent 70%); }
   .grid-pattern { background-image: none; }
 
   /* Shimmer effect */
@@ -269,4 +268,10 @@
                        linear-gradient(90deg, hsl(0 0% 100% / 0.02) 1px, transparent 1px);
     background-size: 32px 32px;
   }
+}
+
+/* Phase 5: data-dense console polish */
+@layer base {
+  table { font-variant-numeric: tabular-nums; }
+  thead th { position: sticky; top: 0; background: var(--color-card); z-index: 1; }
 }

@@ -88,7 +88,7 @@ export function BreakdownChartCard({
 
                 <div className="mt-2 h-0.5 bg-muted">
                   <div
-                    className={cn("h-2 -translate-y-0.75 bg-gradient-to-r from-primary to-primary/50 -skew-x-12", barClassName)}
+                    className={cn("h-2 bg-primary", barClassName)}
                     style={{ width: `${width}%` }}
                   />
                 </div>

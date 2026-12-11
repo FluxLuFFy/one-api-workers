@@ -145,3 +145,26 @@ test channel's model. Test data cleaned up afterwards; R2 bucket contains
   usage-logs/trend consistent; temp tokens deleted; console 200 with
   Day/Night/Auto + prefers-color-scheme in live bundle, light+dark CSS
   vars present; /v1 200, /v1/models unauth 401.
+
+## Update 2026-12-12: gateway upgrade phases 1-5 (plan PLAN-gateway-upgrade.md)
+- P1 pricing: USD/1M canonical, cache-read + cache-write prices, cost split
+  + cache savings + pricing_source in request_logs, unpriced warnings,
+  request-mode USD/request unit fix. Deep left unpriced (rates unknown,
+  not invented) — Nihal enters nbgate rates in Pricing page.
+- P1b LiteLLM price auto-sync preview/apply, manual always wins.
+- P2 per-token RPM/TPM (D1 minute buckets, 429+Retry-After), daily/monthly
+  USD budget caps (402), webhook alerts at 80/100%.
+- P3 weighted balancing within priority tier (traffic_weight), /v1/responses
+  via openai-type channels (reverse translation incl. stream), embeddings +
+  images routes, audio speech via openai channels.
+- P4 exact response cache (D1, opt-in token/global, x-one-api-cache header,
+  cache-hit stats), guardrails-lite (PII scrub, blocked keywords/models,
+  max output cap, token allowed/blocked models) via /api/admin/features.
+- P5 UI: gradients/mesh/glow removed, solid purple charts, tabular numbers,
+  sticky table headers, Overview stats-only (QuickStart snippets removed,
+  component deleted), day/night/auto kept.
+- Skipped: semantic cache (vector DB), multi-tenancy, Analytics Engine
+  (paid), audio transcription multipart, trace export.
+- Deploy script recreated at /tmp/deploy_one_api.py (bindings DB, CONFIG_R2,
+  ASSETS, DISABLE_ANALYTICS_QUERIES=false, ADMIN_TOKEN). Note ~15s
+  propagation after PUT before new routes answer.

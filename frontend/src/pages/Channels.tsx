@@ -1764,6 +1764,12 @@ export function Channels({ createMode = false, editRoute = false }: { createMode
                       />
                       <p className="text-xs text-muted-foreground">{t("channels.channelWeightHint")}</p>
                     </div>
+                    <div className="space-y-2">
+                      <Label className="text-sm">Traffic weight (within same priority)</Label>
+                      <Input type="number" min="1" step="1" value={formData.traffic_weight ?? 1}
+                        onChange={(e) => setFormData({ ...formData, traffic_weight: Math.max(1, Number(e.target.value) || 1) })} />
+                      <p className="text-xs text-muted-foreground">Weighted share vs other channels at the same priority tier.</p>
+                    </div>
                     <div className="">
                       <Label className="text-sm">{t("channels.channelStatus")}</Label>
                       <div className="h-10 flex items-center gap-3 mb-2 rounded-md px-3 border border-input hover:border-muted-foreground/30">

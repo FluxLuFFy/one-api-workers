@@ -9,7 +9,7 @@ export function NotFound() {
   return (
     <div className="flex flex-col items-center justify-center min-h-[60vh] px-4 animate-in">
       <div className="relative mb-8">
-        <div className="w-24 h-24 rounded-3xl bg-gradient-to-br from-primary/10 to-violet-500/10 flex items-center justify-center">
+        <div className="w-24 h-24 rounded-3xl bg-muted border flex items-center justify-center">
           <Zap className="h-10 w-10 text-primary/40" />
         </div>
         <div className="absolute -inset-4 bg-primary/5 rounded-full blur-2xl" />

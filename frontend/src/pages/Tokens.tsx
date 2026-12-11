@@ -32,7 +32,7 @@ import {
   Terminal,
   Link as LinkIcon,
 } from "lucide-react";
-import { GATEWAY_BASE_URL } from "@/components/QuickStartPanel";
+import { GATEWAY_BASE_URL } from "@/lib/gateway";
 import { Checkbox } from "@/components/ui/checkbox";
 import { PageContainer } from "@/components/ui/page-container";
 import { useTranslation } from "react-i18next";

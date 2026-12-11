@@ -13,32 +13,24 @@ export function Dashboard() {
       icon: Globe,
       title: t('dashboard.featureMultiChannel'),
       description: t('dashboard.featureMultiChannelDesc'),
-      gradient: "from-blue-500/10 to-cyan-500/10",
-      iconBg: "from-blue-500 to-cyan-500",
       delay: "0ms",
     },
     {
       icon: Gauge,
       title: t('dashboard.featureLoadBalance'),
       description: t('dashboard.featureLoadBalanceDesc'),
-      gradient: "from-emerald-500/10 to-teal-500/10",
-      iconBg: "from-emerald-500 to-teal-500",
       delay: "50ms",
     },
     {
       icon: BarChart3,
       title: t('dashboard.featureUsageTracking'),
       description: t('dashboard.featureUsageTrackingDesc'),
-      gradient: "from-amber-500/10 to-orange-500/10",
-      iconBg: "from-amber-500 to-orange-500",
       delay: "100ms",
     },
     {
       icon: Shield,
       title: t('dashboard.featureSecurity'),
       description: t('dashboard.featureSecurityDesc'),
-      gradient: "from-violet-500/10 to-purple-500/10",
-      iconBg: "from-violet-500 to-purple-500",
       delay: "150ms",
     },
   ];
@@ -70,7 +62,7 @@ export function Dashboard() {
               <Button
                 size="lg"
                 onClick={openAuthModal}
-                className="h-12 px-6 text-[15px] shadow-lg shadow-primary/20"
+                className="h-12 px-6 text-[15px] "
               >
                 {t('auth.adminLogin')}
                 <ArrowRight className="h-4 w-4 ml-1" />
@@ -80,7 +72,6 @@ export function Dashboard() {
         </div>
 
         {/* Decorative elements */}
-        <div className="absolute top-0 right-0 w-100 h-100 bg-primary/10 rounded-full blur-3xl pointer-events-none" />
         <div  />
       </div>
 

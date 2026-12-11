@@ -17,7 +17,7 @@ import { useBillingConfig } from "@/hooks/use-billing-config";
 import { readScopedCache, writeScopedCache } from "@/lib/local-cache";
 import { cn, formatCompactNumber, formatCurrency } from "@/lib/utils";
 import { Activity, CircleDollarSign, Clock3, Cpu, DatabaseZap, Key, Link as LinkIcon, RefreshCw, ShieldCheck } from "lucide-react";
-import { GATEWAY_BASE_URL } from "@/components/QuickStartPanel";
+import { GATEWAY_BASE_URL } from "@/lib/gateway";
 import { CopyButton } from "@/components/ui/copy-button";
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
