@@ -41,7 +41,14 @@
     "unlimited": "Unlimited",
     "noMatch": "No match"
   },
+  "app": {
+    "name": "One API on Workers"
+  },
   "sidebar": {
+    "searchPlaceholder": "Search",
+    "searchLabel": "Search (Ctrl+K)",
+    "shortcut": "Ctrl K",
+    "close": "Close sidebar",
     "groupOverview": "Overview",
     "groupManagement": "Management",
     "groupTools": "Tools",

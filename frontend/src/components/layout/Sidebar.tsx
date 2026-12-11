@@ -14,9 +14,9 @@ import {
   X,
   PanelLeftClose,
   PanelLeftOpen,
-  SlidersHorizontal,
-  Zap,
+  Route,
   Search,
+  SlidersHorizontal,
 } from "lucide-react";
 import { useAuthStore } from "@/store/auth";
 import { useTranslation } from "react-i18next";
@@ -83,7 +83,7 @@ export function Sidebar({
     : "zh-CN";
   const currentLangLabel = langLabels[currentLanguage];
   const actionButtonClassName = cn(
-    "flex h-9 items-center justify-center rounded-md text-muted-foreground transition-colors duration-150 hover:bg-muted/70 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 data-[state=open]:bg-muted/80 data-[state=open]:text-foreground",
+    "flex h-9 items-center justify-center rounded-md text-muted-foreground transition-colors duration-150 hover:bg-sidebar-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 data-[state=open]:bg-sidebar-muted data-[state=open]:text-foreground",
     collapsed ? "w-10" : "w-full",
   );
 
@@ -101,20 +101,16 @@ export function Sidebar({
         to={item.href}
         onClick={() => onNavigate?.()}
         title={collapsed ? title : undefined}
+        aria-current={isActive ? "page" : undefined}
         className={cn(
-          "group relative flex items-center gap-3 px-3 py-2 rounded-md text-[13px] font-medium transition-all duration-150",
-          collapsed && "justify-center px-0 w-10 h-10 mx-auto",
+          "group flex items-center gap-3 rounded-md px-3 py-2 text-[13px] font-medium transition-colors duration-150",
+          collapsed && "mx-auto h-10 w-10 justify-center px-0",
           isActive
-            ? "bg-primary/15 text-foreground shadow-[inset_0_0_0_1px] shadow-primary/30 [&_svg]:text-primary"
-            : "text-muted-foreground hover:text-foreground hover:bg-muted/80",
+            ? "bg-sidebar-muted text-foreground [&_svg]:text-primary"
+            : "text-muted-foreground hover:bg-sidebar-muted hover:text-foreground",
         )}
       >
-        <item.icon
-          className={cn(
-            "h-[17px] w-[17px] flex-shrink-0",
-            !isActive && "group-hover:scale-105 transition-transform duration-150",
-          )}
-        />
+        <item.icon className="h-4 w-4 flex-shrink-0" />
         {!collapsed && <span>{title}</span>}
       </Link>
     );
@@ -136,28 +132,34 @@ export function Sidebar({
   return (
     <aside
       className={cn(
-        "bg-card border-r flex flex-col h-full transition-all duration-300 ease-out",
+        "flex h-full flex-col border-r border-border bg-sidebar text-sidebar-foreground transition-all duration-300 ease-out",
         collapsed ? "w-[68px]" : "w-60",
         className,
       )}
     >
-      {/* Header */}
       <div
-        className={cn("h-14 flex items-center border-b px-2", collapsed ? "justify-center px-0" : "justify-between")}
+        className={cn(
+          "flex h-14 items-center border-b border-border px-3",
+          collapsed ? "justify-center px-0" : "justify-between",
+        )}
       >
         {collapsed ? (
-          <div className="w-9 h-9 rounded-lg bg-primary flex items-center justify-center">
-            <Zap className="h-4 w-4 text-white" />
-          </div>
+          <span className="flex h-9 w-9 items-center justify-center rounded-md bg-primary text-primary-foreground">
+            <Route className="h-4 w-4" />
+          </span>
         ) : (
           <>
-            <div className="w-full flex items-center justify-center gap-2.5">
-              <span className="font-semibold text-[14px] tracking-tight leading-tight">One API on Workers</span>
+            <div className="flex min-w-0 items-center gap-2.5">
+              <span className="flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-md bg-primary text-primary-foreground">
+                <Route className="h-3.5 w-3.5" />
+              </span>
+              <span className="truncate text-[14px] font-semibold tracking-tight">{t("app.name")}</span>
             </div>
             {onClose && (
               <button
                 type="button"
-                className="p-1.5 rounded-md text-muted-foreground hover:text-foreground hover:bg-muted transition-colors lg:hidden"
+                aria-label={t("sidebar.close")}
+                className="rounded-md p-1.5 text-muted-foreground transition-colors hover:bg-sidebar-muted hover:text-foreground lg:hidden"
                 onClick={onClose}
               >
                 <X className="h-4 w-4" />
@@ -168,25 +170,26 @@ export function Sidebar({
       </div>
 
       {!collapsed && (
-        <div className="px-2.5 pt-3">
+        <div className="px-3 pt-3">
           <button
             type="button"
             onClick={() => window.dispatchEvent(new KeyboardEvent("keydown", { key: "k", ctrlKey: true }))}
-            className="flex h-9 w-full items-center gap-2 rounded-md border bg-muted/40 px-3 text-[13px] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            className="flex h-9 w-full items-center gap-2 rounded-md border border-border bg-card px-3 text-[13px] text-muted-foreground transition-colors hover:text-foreground"
           >
             <Search className="h-3.5 w-3.5" />
-            <span className="flex-1 text-left">Search…</span>
-            <kbd className="rounded border bg-card px-1.5 py-0.5 font-mono text-[10px]">Ctrl K</kbd>
+            <span className="flex-1 text-left">{t("sidebar.searchPlaceholder")}</span>
+            <kbd className="rounded border border-border bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
+              {t("sidebar.shortcut")}
+            </kbd>
           </button>
         </div>
       )}
 
-      {/* Navigation */}
-      <nav className="flex-1 px-2.5 py-3 overflow-y-auto scrollbar-thin">
+      <nav className="scrollbar-thin flex-1 overflow-y-auto px-3 py-3">
         {groupOrder.map((group) => (
           <div
             key={group}
-            className={cn("space-y-1", group !== groupOrder[0] && "mt-3 pt-3 border-t border-border/30")}
+            className={cn("space-y-0.5", group !== groupOrder[0] && "mt-3 border-t border-border pt-3")}
           >
             {groupedNavItems[group].map((item) => (
               <NavLink key={item.href} item={item} />
@@ -195,9 +198,7 @@ export function Sidebar({
         ))}
       </nav>
 
-      {/* Footer */}
-      <div className={cn("p-2.5 border-t", collapsed && "p-2")}>
-        {/* Action Buttons */}
+      <div className={cn("border-t border-border p-3", collapsed && "p-2")}>
         <TooltipProvider delayDuration={120}>
           <div
             className={cn(
@@ -262,14 +263,12 @@ export function Sidebar({
           </div>
         </TooltipProvider>
 
-        {/* Logout Button */}
         <button
           type="button"
           title={collapsed ? t("sidebar.logout") : undefined}
           className={cn(
-            "flex items-center justify-center gap-2 w-full rounded-md text-[13px] font-medium transition-all duration-150",
-            collapsed ? "h-9" : "h-9 px-3",
-            "bg-destructive/8 text-destructive hover:bg-destructive/15",
+            "flex h-9 w-full items-center justify-center gap-2 rounded-md bg-destructive/10 text-[13px] font-medium text-destructive transition-colors hover:bg-destructive/20",
+            !collapsed && "px-3",
           )}
           onClick={handleLogout}
         >

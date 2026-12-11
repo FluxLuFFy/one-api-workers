@@ -41,7 +41,14 @@
     "unlimited": "無限",
     "noMatch": "沒有匹配"
   },
+  "app": {
+    "name": "One API on Workers"
+  },
   "sidebar": {
+    "searchPlaceholder": "搜尋",
+    "searchLabel": "搜尋 (Ctrl+K)",
+    "shortcut": "Ctrl K",
+    "close": "關閉側邊欄",
     "groupOverview": "總覽",
     "groupManagement": "管理",
     "groupTools": "工具",

@@ -15,7 +15,7 @@ import { Button } from '@/components/ui/button'
 import { useAuthStore } from '@/store/auth'
 import { useToast } from '@/components/ui/use-toast'
 import { Alert, AlertDescription } from '@/components/ui/alert'
-import { Menu, RotateCcw, Search, Zap } from 'lucide-react'
+import { Menu, RotateCcw, Route, Search } from 'lucide-react'
 import { CommandPalette } from '@/components/CommandPalette'
 import { ThemeToggle } from '@/components/ThemeToggle'
 import { parseUtcTimestamp } from '@/lib/utils'
@@ -153,7 +153,7 @@ export function AppLayout({ children }: AppLayoutProps) {
       )}
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex items-center justify-between border-b bg-card/80 backdrop-blur-sm px-4 py-2.5 sticky top-0 z-30">
+        <header className="sticky top-0 z-30 flex items-center justify-between border-b border-border bg-background/90 px-4 py-2.5 backdrop-blur-md">
           <div className="flex items-center gap-2 lg:hidden">
             {isAuthenticated && !isAuthLoading && (
               <Button
@@ -167,15 +167,15 @@ export function AppLayout({ children }: AppLayoutProps) {
                 <Menu className="h-4 w-4" />
               </Button>
             )}
-            <div className="w-7 h-7 rounded-lg bg-primary flex items-center justify-center">
-              <Zap className="h-3.5 w-3.5 text-white" />
-            </div>
-            <span className="font-semibold text-sm tracking-tight">One API on Workers</span>
+            <span className="flex h-7 w-7 items-center justify-center rounded-md bg-primary text-primary-foreground">
+              <Route className="h-3.5 w-3.5" />
+            </span>
+            <span className="text-sm font-semibold tracking-tight">{t('app.name')}</span>
           </div>
           <div className="hidden lg:block" />
           <div className="flex items-center gap-2">
             {isAuthenticated && !isAuthLoading && (
-              <button type="button" aria-label="Search (Ctrl+K)" className="flex h-9 w-9 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
+              <button type="button" aria-label={t('sidebar.searchLabel')} className="flex h-9 w-9 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
                 onClick={() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true }))}>
                 <Search className="h-4 w-4" />
               </button>
