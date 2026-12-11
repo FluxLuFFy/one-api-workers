@@ -2,6 +2,12 @@ import { Context } from "hono"
 import { checkoutUsageData, handleStreamResponse } from "./shared/openai-stream-utils"
 import { buildPrefixedTargetUrl } from "./shared/prefixed-target-url"
 import {
+    convertResponsesRequestToChat,
+    convertChatToResponses,
+    isResponsesPath,
+    transformChatStreamToResponses,
+} from "./shared/responses-to-chat"
+import {
     buildUpstreamRequestHeaders,
     OPENAI_COMPAT_UPSTREAM_HEADER_ALLOWLIST,
 } from "./shared/upstream-request-headers"
@@ -9,10 +15,11 @@ import {
 const buildProxyRequest = (
     request: Request,
     reqJson: any,
-    config: ChannelConfig
+    config: ChannelConfig,
+    upstreamPath?: string
 ): Request => {
     const url = new URL(request.url)
-    const targetUrl = buildPrefixedTargetUrl(config.endpoint, url.pathname, "/v1", config.type)
+    const targetUrl = buildPrefixedTargetUrl(config.endpoint, upstreamPath || url.pathname, "/v1", config.type)
     const apiKey = config.api_key || ""
 
     const targetHeaders = buildUpstreamRequestHeaders(request, {
@@ -37,17 +44,21 @@ export default {
         saveUsage: (usage: Usage) => Promise<void>,
         trackingState: RequestTrackingState,
     ): Promise<Response> {
-        const isAudioSpeech = new URL(c.req.url).pathname.endsWith("/audio/speech");
-        const stream = requestBody.stream === true && !isAudioSpeech;
+        const pathname = new URL(c.req.url).pathname;
+        const isAudioSpeech = pathname.endsWith("/audio/speech");
+        const translateResponses = isResponsesPath(pathname);
+        const upstreamBody = translateResponses ? convertResponsesRequestToChat(requestBody) : requestBody;
+        const stream = upstreamBody.stream === true && !isAudioSpeech;
 
         if (stream) {
-            requestBody.stream_options = {
-                ...(requestBody.stream_options || {}),
+            upstreamBody.stream_options = {
+                ...(upstreamBody.stream_options || {}),
                 include_usage: true,
             }
         }
 
-        const proxyRequest = buildProxyRequest(c.req.raw, requestBody, config)
+        const proxyRequest = buildProxyRequest(c.req.raw, upstreamBody, config,
+            translateResponses ? "/v1/chat/completions" : undefined)
         const response = await fetch(proxyRequest, { signal: AbortSignal.any([c.req.raw.signal, AbortSignal.timeout(180_000)]) })
         trackingState.upstreamStatus = response.status
 
@@ -58,7 +69,7 @@ export default {
 
             const [streamForClient, streamForServer] = response.body.tee()
             c.executionCtx.waitUntil(
-                handleStreamResponse(c, streamForServer, requestBody, saveUsage).catch((error) => {
+                handleStreamResponse(c, streamForServer, upstreamBody, saveUsage).catch((error) => {
                     console.warn("Failed to track usage from upstream stream:", error)
                 })
             )
@@ -66,7 +77,10 @@ export default {
             streamHeaders.delete("content-length");
             streamHeaders.delete("content-encoding");
             streamHeaders.delete("set-cookie");
-            return new Response(streamForClient, {
+            const clientStream = translateResponses
+                ? transformChatStreamToResponses(streamForClient, requestBody.model || "")
+                : streamForClient;
+            return new Response(clientStream, {
                 headers: streamHeaders,
                 status: response.status,
                 statusText: response.statusText,
@@ -74,7 +88,15 @@ export default {
         }
 
         if (response.ok) {
-            await checkoutUsageData(saveUsage, response, requestBody)
+            await checkoutUsageData(saveUsage, response, upstreamBody)
+            if (translateResponses) {
+                try {
+                    const chatJson = await response.clone().json()
+                    return Response.json(convertChatToResponses(chatJson, requestBody.model || ""), { status: response.status })
+                } catch (error) {
+                    console.error("Failed to translate chat reply to responses shape:", error)
+                }
+            }
         }
 
         return response

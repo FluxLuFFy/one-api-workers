@@ -8,7 +8,7 @@ const ENDPOINTS = {
     "/v1/chat/completions": "POST",
     "/v1/responses": "POST",
     "/v1/messages": "POST",
-    "/v1/audio/speech": "POST",
+    "/v1/audio/speech": "POST", "/v1/embeddings": "POST", "/v1/images/generations": "POST",
 } as const;
 
 export async function apiRootHandler(c: Context<HonoCustomType>) {

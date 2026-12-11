@@ -65,6 +65,8 @@ api.post("/v1/chat/completions", UnifiedProxyEndpoint)
 api.post("/v1/messages", UnifiedProxyEndpoint)
 api.post("/v1/responses", UnifiedProxyEndpoint)
 api.post("/v1/audio/speech", UnifiedProxyEndpoint)
+api.post("/v1/embeddings", UnifiedProxyEndpoint)
+api.post("/v1/images/generations", UnifiedProxyEndpoint)
 api.get("/v1/models", ModelsEndpoint)
 
 api.get("/v1", apiRootHandler)

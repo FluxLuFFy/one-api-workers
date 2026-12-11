@@ -39,8 +39,16 @@ export const pickHighestPriorityChannel = (
     const highestPriorityChannels = channels.filter((channel) => {
         return (channel.config.weight ?? 0) === maxWeight;
     });
-    const randomIndex = Math.floor(Math.random() * highestPriorityChannels.length);
-    return highestPriorityChannels[randomIndex];
+    // Weighted share within the top priority tier (traffic_weight, default 1).
+    const weights = highestPriorityChannels.map((ch) =>
+        Math.max(0, Number(ch.config.traffic_weight) || 0) || 1);
+    const total = weights.reduce((a, b) => a + b, 0);
+    let roll = Math.random() * total;
+    for (let i = 0; i < highestPriorityChannels.length; i++) {
+        roll -= weights[i];
+        if (roll <= 0) return highestPriorityChannels[i];
+    }
+    return highestPriorityChannels[highestPriorityChannels.length - 1];
 }
 
 export const resolveChannel = async (
