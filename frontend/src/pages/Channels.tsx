@@ -4,6 +4,7 @@ import { useNavigate, useParams } from "react-router-dom";
 import { apiClient } from "@/api/client";
 import { Channel, ChannelConfig, ChannelModelMapping } from "@/types";
 import { Card, CardContent } from "@/components/ui/card";
+import { FormSection } from "@/components/ui/form-section";
 import { Button } from "@/components/ui/button";
 import { ButtonGroup } from "@/components/ui/button-group";
 import { Input } from "@/components/ui/input";
@@ -28,8 +29,6 @@ import {
   Check,
   MoreHorizontal,
   Search,
-  Globe,
-  Cpu,
   SlidersHorizontal,
   Activity,
   Copy,
@@ -1411,9 +1410,9 @@ export function Channels({ createMode = false, editRoute = false }: { createMode
                 const previousGroup = channelIndex > 0
                   ? providerGroupOf(normalizeChannelFormConfig(parseChannelValue(sortedFilteredData[channelIndex - 1])))
                   : null;
-                const healthLabel = healthByKey[channel.key] === "ok" ? "Healthy"
-                  : healthByKey[channel.key] === "fail" ? "Health check failed"
-                  : isEnabled ? "Enabled · not tested" : "Disabled";
+                const healthLabel = healthByKey[channel.key] === "ok" ? t("channels.healthStatusOk")
+                  : healthByKey[channel.key] === "fail" ? t("channels.healthStatusFailed")
+                  : isEnabled ? t("channels.healthStatusUntested") : t("common.disabled");
                 const modelChips = models.filter((model) => model.enabled !== false).slice(0, 6);
 
                 return (
@@ -1422,7 +1421,9 @@ export function Channels({ createMode = false, editRoute = false }: { createMode
                     <div key={`group-${group}`} className="flex items-center justify-between bg-muted/40 px-4 py-2">
                       <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{group}</span>
                       <span className="text-xs text-muted-foreground">
-                        {sortedFilteredData.filter((item) => providerGroupOf(normalizeChannelFormConfig(parseChannelValue(item))) === group).length} channel(s) · higher priority tried first
+                        {t("channels.groupSummary", {
+                          count: sortedFilteredData.filter((item) => providerGroupOf(normalizeChannelFormConfig(parseChannelValue(item))) === group).length,
+                        })}
                       </span>
                     </div>
                   )}
@@ -1459,14 +1460,14 @@ export function Channels({ createMode = false, editRoute = false }: { createMode
                                 onClick={() => handleTestHealth(channel)}
                               >
                                 <Activity className="h-4 w-4" />
-                                Test health
+                                {t("channels.testHealth")}
                               </button>
                               <button
                                 className="w-full px-3 py-2 text-sm text-left hover:bg-muted flex items-center gap-2"
                                 onClick={() => duplicateMutation.mutate(channel)}
                               >
                                 <Copy className="h-4 w-4" />
-                                Duplicate
+                                {t("channels.duplicateItem")}
                               </button>
                               <button
                                 className="w-full px-3 py-2 text-sm text-left hover:bg-muted flex items-center gap-2 text-destructive"
@@ -1658,14 +1659,9 @@ export function Channels({ createMode = false, editRoute = false }: { createMode
           </div>
         </div>
 
-        <div className="space-y-6">
+        <div className="divide-y divide-border rounded-xl border bg-card px-5 md:px-6">
           {!editingKey && editMode === "form" && (
-            <Card>
-              <CardContent className="p-5">
-                <h3 className="font-medium">{t("channels.providerPresets")}</h3>
-                <p className="text-sm text-muted-foreground mb-4">
-                  {t("channels.providerPresetsDesc")}
-                </p>
+            <FormSection title={t("channels.providerPresets")} description={t("channels.providerPresetsDesc")}>
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
                   {providerPresets.map((preset) => (
                     <button
@@ -1684,13 +1680,9 @@ export function Channels({ createMode = false, editRoute = false }: { createMode
                     </button>
                   ))}
                 </div>
-              </CardContent>
-            </Card>
+            </FormSection>
           )}
-          <Card>
-            <CardContent className="p-5">
-              <h3 className="font-medium">{t("channels.channelKey")}</h3>
-              <p className="text-sm text-muted-foreground mb-4">{t("channels.channelKeyDesc")}</p>
+          <FormSection title={t("channels.channelKey")} description={t("channels.channelKeyDesc")}>
               <Input
                 value={channelKey}
                 onChange={(e) => setChannelKey(e.target.value)}
@@ -1698,14 +1690,11 @@ export function Channels({ createMode = false, editRoute = false }: { createMode
                 disabled={!!editingKey}
                 className="font-mono text-sm"
               />
-            </CardContent>
-          </Card>
+            </FormSection>
 
           {editMode === "form" ? (
             <>
-              <Card>
-                <CardContent className="p-5">
-                  <h3 className="font-medium mb-4">{t("channels.basicInfo")}</h3>
+              <FormSection title={t("channels.basicInfo")}>
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     <div className="space-y-2">
                       <Label className="text-sm">
@@ -1792,19 +1781,9 @@ export function Channels({ createMode = false, editRoute = false }: { createMode
                       <p className="text-xs text-muted-foreground">{t("channels.channelStatusHint")}</p>
                     </div>
                   </div>
-                </CardContent>
-              </Card>
+              </FormSection>
 
-              <Card>
-                <CardContent className="p-5">
-                  <div className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between mb-4">
-                    <div>
-                      <h3 className="font-medium flex items-center gap-2">
-                        <Globe className="h-4 w-4 text-muted-foreground" />
-                        {t("channels.connectionConfig")}
-                      </h3>
-                    </div>
-                  </div>
+              <FormSection title={t("channels.connectionConfig")}>
                   <div className="space-y-4">
                     <div className="space-y-2">
                       <Label className="text-sm flex items-center gap-2">
@@ -1860,19 +1839,11 @@ export function Channels({ createMode = false, editRoute = false }: { createMode
                       </label>
                     </div>
                   </div>
-                </CardContent>
-              </Card>
+              </FormSection>
 
-              <Card>
-                <CardContent className="p-5">
-                  <div className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between mb-4">
-                    <div>
-                      <h3 className="font-medium flex items-center gap-2">
-                        <Cpu className="h-4 w-4 text-muted-foreground" />
-                        {t("channels.modelConfig")}
-                      </h3>
-                      <p className="text-sm text-muted-foreground">{t("channels.modelConfigDesc")}</p>
-                    </div>
+              <FormSection title={t("channels.modelConfig")} description={t("channels.modelConfigDesc")}>
+                  <div className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
+
                     <div className="flex flex-wrap items-center gap-2">
                       <ButtonGroup
                         aria-label={t("channels.modelConfig")}
@@ -1988,13 +1959,10 @@ export function Channels({ createMode = false, editRoute = false }: { createMode
                       <p className="text-xs text-muted-foreground">{t("channels.modelJsonStructure")}</p>
                     </div>
                   )}
-                </CardContent>
-              </Card>
+              </FormSection>
             </>
           ) : (
-            <Card>
-              <CardContent className="p-5">
-                <h3 className="font-medium mb-4">{t("channels.jsonConfig")}</h3>
+            <FormSection title={t("channels.jsonConfig")}>
                 <Textarea
                   value={jsonValue}
                   onChange={(e) => setJsonValue(e.target.value)}
@@ -2002,8 +1970,7 @@ export function Channels({ createMode = false, editRoute = false }: { createMode
                   className="font-mono text-sm"
                   placeholder='{"name":"Azure OpenAI","type":"azure-openai","endpoint":"https://example.openai.azure.com/","enabled":true,"weight":0,"api_keys":["sk-1","sk-2"],"auto_retry":true,"auto_rotate":true,"models":[{"id":"gpt-4.1-mini","name":"gpt-4.1-mini","enabled":true,"default_params":{"temperature":0.7}}]}'
                 />
-              </CardContent>
-            </Card>
+            </FormSection>
           )}
 
           <Dialog
@@ -2140,7 +2107,7 @@ export function Channels({ createMode = false, editRoute = false }: { createMode
             </DialogContent>
           </Dialog>
 
-          <div className="flex items-center justify-end gap-3 pt-2">
+          <div className="flex items-center justify-end gap-3 py-6">
             <Button variant="outline" onClick={closeForm}>
               {t("common.cancel")}
             </Button>

@@ -120,6 +120,11 @@
     "supportedEndpoints": "Supported Endpoints"
   },
   "channels": {
+    "duplicateItem": "Duplicate",
+    "groupSummary": "{{count}} channel(s) · higher priority tried first",
+    "healthStatusOk": "Healthy",
+    "healthStatusFailed": "Health check failed",
+    "healthStatusUntested": "Enabled · not tested",
     "title": "Channels",
     "description": "Configure AI provider endpoints, manage models and load balancing",
     "searchPlaceholder": "Search channels...",
@@ -233,6 +238,15 @@
     }
   },
   "tokens": {
+    "limitsTitle": "Rate limits & budgets",
+    "limitsDesc": "Leave blank for no limit. Budgets are USD caps checked before each request; alerts POST to your webhook at 80% and 100%.",
+    "limitRpm": "Requests / minute (RPM)",
+    "limitTpm": "Tokens / minute (TPM)",
+    "limitBudgetDaily": "Daily budget cap (USD)",
+    "limitBudgetMonthly": "Monthly budget cap (USD)",
+    "limitMaxOutput": "Max output tokens / request",
+    "limitAlertWebhook": "Budget alert webhook (https)",
+    "limitCache": "Exact response cache for this token",
     "title": "Tokens",
     "description": "Manage API access tokens and quotas",
     "searchPlaceholder": "Search tokens...",

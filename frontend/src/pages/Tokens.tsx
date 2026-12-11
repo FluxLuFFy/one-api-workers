@@ -4,6 +4,7 @@ import { useNavigate, useParams } from "react-router-dom";
 import { apiClient } from "@/api/client";
 import { Token, TokenConfig, Channel } from "@/types";
 import { Card, CardContent } from "@/components/ui/card";
+import { FormSection } from "@/components/ui/form-section";
 import { Button } from "@/components/ui/button";
 import { ButtonGroup } from "@/components/ui/button-group";
 import { Input } from "@/components/ui/input";
@@ -661,12 +662,9 @@ export function Tokens({ createMode = false, editRoute = false }: { createMode?:
           </div>
         </div>
 
-        <div className="space-y-6">
+        <div className="divide-y divide-border rounded-xl border bg-card px-5 md:px-6">
           {/* Token Key Section */}
-          <Card>
-            <CardContent className="p-5">
-              <h3 className="font-medium mb-1">{t('tokens.tokenKey')}</h3>
-              <p className="text-sm text-muted-foreground mb-3">{t('tokens.tokenKeyDesc')}</p>
+          <FormSection title={t('tokens.tokenKey')} description={t('tokens.tokenKeyDesc')}>
               <div className="flex gap-2">
                 <Input
                   value={tokenKey}
@@ -681,15 +679,12 @@ export function Tokens({ createMode = false, editRoute = false }: { createMode?:
                   </Button>
                 )}
               </div>
-            </CardContent>
-          </Card>
+          </FormSection>
 
           {editMode === "form" ? (
             <>
               {/* Basic Info */}
-              <Card>
-                <CardContent className="p-5">
-                  <h3 className="font-medium mb-4">{t('tokens.basicInfo')}</h3>
+              <FormSection title={t('tokens.basicInfo')}>
                   <div className="space-y-4">
                     <div className="space-y-2">
                       <Label className="text-sm">
@@ -702,22 +697,17 @@ export function Tokens({ createMode = false, editRoute = false }: { createMode?:
                       />
                     </div>
                   </div>
-                </CardContent>
-              </Card>
+              </FormSection>
 
               {/* Channel Access */}
-              <Card>
-                <CardContent className="p-5">
-                  <div className="flex items-center justify-between mb-4">
-                    <div>
-                      <h3 className="font-medium">{t('tokens.channelAccess')}</h3>
-                      <p className="text-sm text-muted-foreground">
-                        {selectedChannels.length === 0
-                          ? t('tokens.channelAccessAll')
-                          : t('tokens.channelAccessSelected', { count: selectedChannels.length })}
-                      </p>
-                    </div>
-                  </div>
+              <FormSection
+                title={t('tokens.channelAccess')}
+                description={
+                  selectedChannels.length === 0
+                    ? t('tokens.channelAccessAll')
+                    : t('tokens.channelAccessSelected', { count: selectedChannels.length })
+                }
+              >
                   {availableChannels.length === 0 ? (
                     <div className="flex items-center gap-3 p-4 bg-muted/50 rounded-lg">
                       <AlertCircle className="h-5 w-5 text-muted-foreground" />
@@ -747,14 +737,10 @@ export function Tokens({ createMode = false, editRoute = false }: { createMode?:
                       ))}
                     </div>
                   )}
-                </CardContent>
-              </Card>
+              </FormSection>
 
               {/* Quota */}
-              <Card>
-                <CardContent className="p-5">
-                  <h3 className="font-medium mb-1">{t('tokens.quota')}</h3>
-                  <p className="text-sm text-muted-foreground mb-4">{t('tokens.quotaHint')}</p>
+              <FormSection title={t('tokens.quota')} description={t('tokens.quotaHint')}>
                   <div className="space-y-4">
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-center">
                       <Input
@@ -798,21 +784,17 @@ export function Tokens({ createMode = false, editRoute = false }: { createMode?:
                       />
                     </div>
                   </div>
-                </CardContent>
-              </Card>
+              </FormSection>
 
               {/* Rate limits, budgets, cache, guardrails */}
-              <Card>
-                <CardContent className="p-5">
-                  <h3 className="font-medium mb-1">Rate limits & budgets</h3>
-                  <p className="text-sm text-muted-foreground mb-4">Leave blank for no limit. Budgets are USD caps checked before each request; alerts POST to your webhook at 80% and 100%.</p>
+              <FormSection title={t('tokens.limitsTitle')} description={t('tokens.limitsDesc')}>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     {([
-                      ["rate_limit_rpm", "Requests / minute (RPM)"],
-                      ["rate_limit_tpm", "Tokens / minute (TPM)"],
-                      ["budget_daily_usd", "Daily budget cap (USD)"],
-                      ["budget_monthly_usd", "Monthly budget cap (USD)"],
-                      ["max_output_tokens", "Max output tokens / request"],
+                      ["rate_limit_rpm", t('tokens.limitRpm')],
+                      ["rate_limit_tpm", t('tokens.limitTpm')],
+                      ["budget_daily_usd", t('tokens.limitBudgetDaily')],
+                      ["budget_monthly_usd", t('tokens.limitBudgetMonthly')],
+                      ["max_output_tokens", t('tokens.limitMaxOutput')],
                     ] as const).map(([field, label]) => (
                       <label key={field} className="space-y-1.5 text-sm">
                         <span className="text-muted-foreground">{label}</span>
@@ -821,23 +803,20 @@ export function Tokens({ createMode = false, editRoute = false }: { createMode?:
                       </label>
                     ))}
                     <label className="space-y-1.5 text-sm">
-                      <span className="text-muted-foreground">Budget alert webhook (https)</span>
+                      <span className="text-muted-foreground">{t('tokens.limitAlertWebhook')}</span>
                       <Input value={formData.alert_webhook_url ?? ""} placeholder="https://…"
                         onChange={(e) => setFormData({ ...formData, alert_webhook_url: e.target.value || undefined })} />
                     </label>
                     <label className="flex items-center gap-2 text-sm pt-6">
                       <Checkbox checked={Boolean(formData.cache_enabled)}
                         onCheckedChange={(v) => setFormData({ ...formData, cache_enabled: v === true ? true : undefined })} />
-                      <span>Exact response cache for this token</span>
+                      <span>{t('tokens.limitCache')}</span>
                     </label>
                   </div>
-                </CardContent>
-              </Card>
+              </FormSection>
             </>
           ) : (
-            <Card>
-              <CardContent className="p-5">
-                <h3 className="font-medium mb-4">{t('channels.jsonConfig')}</h3>
+            <FormSection title={t('channels.jsonConfig')}>
                 <Textarea
                   value={jsonValue}
                   onChange={(e) => setJsonValue(e.target.value)}
@@ -845,12 +824,11 @@ export function Tokens({ createMode = false, editRoute = false }: { createMode?:
                   className="font-mono text-sm"
                   placeholder='{"name": "Token Name", "channel_keys": [], "total_quota": -1}'
                 />
-              </CardContent>
-            </Card>
+            </FormSection>
           )}
 
           {/* Actions */}
-          <div className="flex items-center justify-end gap-3 pt-2">
+          <div className="flex items-center justify-end gap-3 py-6">
             <Button variant="outline" onClick={closeForm}>
               {t('common.cancel')}
             </Button>

@@ -120,6 +120,11 @@
     "supportedEndpoints": "支援的服務端點"
   },
   "channels": {
+    "duplicateItem": "複製",
+    "groupSummary": "{{count}} 個渠道 · 優先級高的先嘗試",
+    "healthStatusOk": "健康",
+    "healthStatusFailed": "健康檢查失敗",
+    "healthStatusUntested": "已啟用 · 未測試",
     "title": "渠道管理",
     "description": "設定 AI 服務商介面，管理模型和負載均衡策略",
     "searchPlaceholder": "搜尋渠道...",
@@ -233,6 +238,15 @@
     }
   },
   "tokens": {
+    "limitsTitle": "速率限制與預算",
+    "limitsDesc": "留空表示不限制。預算為美元上限，每次請求前檢查；達到 80% 和 100% 時向你的 Webhook 發送提醒。",
+    "limitRpm": "每分鐘請求數 (RPM)",
+    "limitTpm": "每分鐘 Token 數 (TPM)",
+    "limitBudgetDaily": "每日預算上限 (USD)",
+    "limitBudgetMonthly": "每月預算上限 (USD)",
+    "limitMaxOutput": "單次請求最大輸出 Token 數",
+    "limitAlertWebhook": "預算提醒 Webhook (https)",
+    "limitCache": "為此權杖啟用精確回應快取",
     "title": "令牌管理",
     "description": "管理 API 存取令牌和配額",
     "searchPlaceholder": "搜尋令牌...",
