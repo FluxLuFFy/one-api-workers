@@ -11,6 +11,12 @@ import {
 } from "../channel-config";
 import { buildAzureTargetUrlFromPath } from "../providers/shared/azure-target-url";
 import { buildPrefixedTargetUrl } from "../providers/shared/prefixed-target-url";
+import {
+    deleteChannelRow,
+    getChannelRows,
+    listChannelRows,
+    putChannelRow,
+} from "../storage/r2-config";
 
 const ChannelModelSchema = z.object({
     id: z.string().describe('Upstream model ID'),
@@ -139,6 +145,203 @@ const fetchModelsFromChannel = async (
     throw new Error(lastError);
 };
 
+
+// ---- Upstream API auto-detection (chat completions vs responses) ----
+
+export type ApiProbeResult = {
+    supported: boolean | null; // null = inconclusive (auth/model/network)
+    status: number;
+    detail: string;
+};
+
+export type ChannelDetectResult = {
+    chat: ApiProbeResult;
+    responses: ApiProbeResult;
+    current_type: string | null;
+    recommended_type: string | null;
+    mismatch: boolean;
+    model_probed: string | null;
+};
+
+const OPENAI_FAMILY_PAIRS: Record<string, { chat: string; responses: string }> = {
+    "openai": { chat: "openai", responses: "openai-responses" },
+    "openai-responses": { chat: "openai", responses: "openai-responses" },
+    "azure-openai": { chat: "azure-openai", responses: "azure-openai-responses" },
+    "azure-openai-responses": { chat: "azure-openai", responses: "azure-openai-responses" },
+};
+
+const classifyProbe = (status: number, bodyText: string): ApiProbeResult => {
+    const detail = bodyText.replace(/\s+/g, " ").slice(0, 200);
+    if (status >= 200 && status < 300) {
+        return { supported: true, status, detail: "ok" };
+    }
+    if (status === 404 || status === 405 || status === 501) {
+        return { supported: false, status, detail };
+    }
+    const lower = bodyText.toLowerCase();
+    if (
+        lower.includes("not found")
+        || lower.includes("unsupported")
+        || lower.includes("unknown endpoint")
+        || lower.includes("no route")
+        || lower.includes("invalid url")
+    ) {
+        return { supported: false, status, detail };
+    }
+    // 401/403 (auth), 400 (model/param), 429, 5xx: endpoint may exist,
+    // the probe just could not prove it either way.
+    return { supported: null, status, detail };
+};
+
+const probeUpstreamApi = async (
+    config: NormalizedChannelConfig,
+    apiKey: string,
+    kind: "chat" | "responses",
+    modelId: string
+): Promise<ApiProbeResult> => {
+    const isAzure = (config.type || "").startsWith("azure-");
+    const path = kind === "chat" ? "/v1/chat/completions" : "/v1/responses";
+    const targetUrl = isAzure
+        ? buildAzureTargetUrlFromPath(config.endpoint, path)
+        : buildPrefixedTargetUrl(config.endpoint, path, "/v1", config.type);
+    const headers = new Headers({ "Content-Type": "application/json" });
+    if (isAzure) {
+        headers.set("api-key", apiKey);
+    } else {
+        headers.set("Authorization", `Bearer ${apiKey}`);
+    }
+    const body = kind === "chat"
+        ? { model: modelId, messages: [{ role: "user", content: "ping" }], max_tokens: 1 }
+        : { model: modelId, input: "ping", max_output_tokens: 16 };
+    try {
+        const response = await fetch(targetUrl, {
+            method: "POST",
+            headers,
+            body: JSON.stringify(body),
+        });
+        const text = await response.text();
+        return classifyProbe(response.status, text);
+    } catch (error) {
+        return {
+            supported: null,
+            status: 0,
+            detail: error instanceof Error ? error.message.slice(0, 200) : "network error",
+        };
+    }
+};
+
+export const detectChannelApi = async (
+    rawConfig: ChannelConfig
+): Promise<ChannelDetectResult> => {
+    const config = normalizeChannelConfig(rawConfig);
+    const pair = OPENAI_FAMILY_PAIRS[config.type || ""] || OPENAI_FAMILY_PAIRS["openai"];
+    const modelId = config.models.find((model) => model.enabled !== false)?.id
+        || config.models[0]?.id
+        || null;
+    const inconclusive: ApiProbeResult = {
+        supported: null,
+        status: 0,
+        detail: "no model configured to probe with",
+    };
+    if (!modelId || config.api_keys.length === 0 || !config.endpoint) {
+        return {
+            chat: inconclusive,
+            responses: inconclusive,
+            current_type: config.type || null,
+            recommended_type: null,
+            mismatch: false,
+            model_probed: modelId,
+        };
+    }
+    const apiKey = config.api_keys[0];
+    const [chat, responses] = await Promise.all([
+        probeUpstreamApi(config, apiKey, "chat", modelId),
+        probeUpstreamApi(config, apiKey, "responses", modelId),
+    ]);
+
+    let recommended: string | null = null;
+    if (chat.supported && !responses.supported) {
+        recommended = pair.chat;
+    } else if (responses.supported && !chat.supported) {
+        recommended = pair.responses;
+    } else if (chat.supported && responses.supported) {
+        recommended = config.type === pair.responses ? pair.responses : pair.chat;
+    }
+
+    const configuredKind = config.type === pair.responses ? "responses" : "chat";
+    const mismatch = Boolean(
+        recommended
+        && recommended !== config.type
+        && (configuredKind === "chat" ? chat : responses).supported === false
+    );
+
+    return {
+        chat,
+        responses,
+        current_type: config.type || null,
+        recommended_type: recommended,
+        mismatch,
+        model_probed: modelId,
+    };
+};
+
+export class ChannelDetectEndpoint extends OpenAPIRoute {
+    schema = {
+        tags: ['Admin API'],
+        summary: 'Probe whether a channel upstream supports chat completions and/or responses',
+        request: {
+            body: {
+                content: {
+                    'application/json': {
+                        schema: z.object({
+                            channel_key: z.string().optional(),
+                            name: z.string().optional(),
+                            type: z.string().optional(),
+                            endpoint: z.string().optional(),
+                            api_key: z.string().optional(),
+                            api_keys: z.array(z.string()).optional(),
+                            models: z.array(ChannelModelSchema).optional(),
+                        }),
+                    },
+                },
+            },
+        },
+        responses: {
+            ...CommonSuccessfulResponse(z.object({
+                chat: z.object({ supported: z.boolean().nullable(), status: z.number(), detail: z.string() }),
+                responses: z.object({ supported: z.boolean().nullable(), status: z.number(), detail: z.string() }),
+                current_type: z.string().nullable(),
+                recommended_type: z.string().nullable(),
+                mismatch: z.boolean(),
+                model_probed: z.string().nullable(),
+            })),
+            ...CommonErrorResponse,
+        },
+    };
+
+    async handle(c: Context<HonoCustomType>) {
+        const rawConfig = await c.req.json<ChannelConfig & { channel_key?: string }>();
+        let config = rawConfig;
+        if (!config.endpoint && rawConfig.channel_key) {
+            // Probe a saved channel server-side so its key never leaves
+            // the Worker (read-only; config is not modified).
+            const [row] = await getChannelRows(c, [rawConfig.channel_key]);
+            if (!row) {
+                return c.text('Channel not found', 404);
+            }
+            config = JSON.parse(row.value) as ChannelConfig;
+        }
+        if (!config.endpoint) {
+            return c.text('Channel endpoint is required', 400);
+        }
+        const result = await detectChannelApi(config);
+        return {
+            success: true,
+            data: result,
+        } as CommonResponse;
+    }
+}
+
 // 获取所有 Channel 配置
 export class ChannelGetEndpoint extends OpenAPIRoute {
     schema = {
@@ -156,17 +359,26 @@ export class ChannelGetEndpoint extends OpenAPIRoute {
     };
 
     async handle(c: Context<HonoCustomType>) {
-        const result = await c.env.DB.prepare(
-            `SELECT * FROM channel_config
-             ORDER BY
-             COALESCE(CAST(json_extract(value, '$.weight') AS INTEGER), 0) DESC,
-             datetime(created_at) DESC,
-             key ASC`
-        ).all<ChannelConfigRow>();
+        // Channel configs live in R2; sort in code like the old SQL did:
+        // weight DESC, created_at DESC, key ASC.
+        const rows = await listChannelRows(c);
+        const weightOf = (row: ChannelConfigRow): number => {
+            try {
+                const weight = Number(JSON.parse(row.value)?.weight);
+                return Number.isFinite(weight) ? Math.trunc(weight) : 0;
+            } catch {
+                return 0;
+            }
+        };
+        rows.sort((a, b) =>
+            weightOf(b) - weightOf(a)
+            || b.created_at.localeCompare(a.created_at)
+            || a.key.localeCompare(b.key)
+        );
 
         return {
             success: true,
-            data: result.results
+            data: rows
         } as CommonResponse;
     }
 }
@@ -209,14 +421,19 @@ export class ChannelUpsertEndpoint extends OpenAPIRoute {
             },
         },
         responses: {
-            ...CommonSuccessfulResponse(z.boolean()),
+            ...CommonSuccessfulResponse(z.object({
+                saved: z.boolean(),
+                type: z.string().nullable(),
+                auto_corrected: z.boolean(),
+                detect: z.unknown().nullable(),
+            })),
             ...CommonErrorResponse,
         },
     };
 
     async handle(c: Context<HonoCustomType>) {
         const { key } = c.req.param();
-        const rawConfig = await c.req.json<ChannelConfig>();
+        const rawConfig = await c.req.json<ChannelConfig & { auto_detect?: boolean }>();
         const config = sanitizeChannelConfig(rawConfig);
 
         if (!config.name || !config.endpoint) {
@@ -227,24 +444,55 @@ export class ChannelUpsertEndpoint extends OpenAPIRoute {
             return c.text('At least one API key is required', 400);
         }
 
-        // Upsert channel config directly using SQL
-        // excluded.value 指的是 INSERT 语句中要插入的新值
-        // 当发生冲突时，用新值更新现有记录
-        const result = await c.env.DB.prepare(
-            `INSERT INTO channel_config (key, value)
-             VALUES (?, ?)
-             ON CONFLICT(key) DO UPDATE SET
-             value = excluded.value,
-             updated_at = datetime('now')`
-        ).bind(key, JSON.stringify(config)).run();
+        // Auto-detect: for OpenAI-family channels, probe the upstream and
+        // correct the type only when the configured API clearly does not
+        // work and the other one clearly does. Opt out with auto_detect:false.
+        let detect: ChannelDetectResult | null = null;
+        let autoCorrected = false;
+        if (rawConfig.auto_detect !== false && OPENAI_FAMILY_PAIRS[config.type || ""]) {
+            try {
+                detect = await detectChannelApi(config);
+                if (detect.mismatch && detect.recommended_type) {
+                    config.type = detect.recommended_type as ChannelConfig["type"];
+                    autoCorrected = true;
+                }
+            } catch (error) {
+                console.warn('Channel API auto-detect failed:', error);
+            }
+        }
 
-        if (!result.success) {
+        // Channel config is stored as one JSON object in R2.
+        try {
+            await putChannelRow(c, key, JSON.stringify(config));
+        } catch (error) {
+            console.error('Failed to upsert channel config:', error);
             return c.text('Failed to upsert channel config', 500);
+        }
+
+        // Read back and verify what was actually persisted, so a save can
+        // never report success while storage holds something else.
+        const [savedRow] = await getChannelRows(c, [key]);
+        let savedType: string | null = null;
+        try {
+            savedType = savedRow ? (JSON.parse(savedRow.value)?.type ?? null) : null;
+        } catch {
+            savedType = null;
+        }
+        if (!savedRow || savedType !== (config.type ?? null)) {
+            return c.text(
+                `Channel save verification failed: stored type is ${savedType ?? "missing"}, expected ${config.type ?? "missing"}`,
+                500
+            );
         }
 
         return {
             success: true,
-            data: true
+            data: {
+                saved: true,
+                type: config.type ?? null,
+                auto_corrected: autoCorrected,
+                detect,
+            }
         } as CommonResponse;
     }
 }
@@ -258,6 +506,7 @@ export class ChannelFetchModelsEndpoint extends OpenAPIRoute {
                 content: {
                     'application/json': {
                         schema: z.object({
+                            channel_key: z.string().optional(),
                             name: z.string().optional(),
                             type: z.string().optional(),
                             endpoint: z.string().optional(),
@@ -323,14 +572,11 @@ export class ChannelDeleteEndpoint extends OpenAPIRoute {
     async handle(c: Context<HonoCustomType>) {
         const { key } = c.req.param();
 
-        // Delete channel config directly using SQL
-        const result = await c.env.DB.prepare(
-            `DELETE FROM channel_config WHERE key = ?`
-        ).bind(key).run();
+        await deleteChannelRow(c, key);
 
         return {
             success: true,
-            data: result.success
+            data: true
         } as CommonResponse;
     }
 }

@@ -89,7 +89,19 @@ export class SystemConfigUpdateEndpoint extends OpenAPIRoute {
     };
 
     async handle(c: Context<HonoCustomType>) {
-        const body = await c.req.json<SystemConfig>();
+        let rawBody: unknown;
+        try {
+            rawBody = await c.req.json();
+        } catch {
+            return c.text('Invalid JSON body', 400);
+        }
+        // Reject partial/null bodies instead of saving defaults over the
+        // existing security config.
+        const parsedBody = systemConfigSchema.safeParse(rawBody);
+        if (!parsedBody.success) {
+            return c.text('Invalid system config', 400);
+        }
+        const body = parsedBody.data as SystemConfig;
         const config = normalizeSystemConfig(body);
         const lang = c.get('lang') || 'zh-CN';
 
@@ -134,7 +146,7 @@ export class TelegramTestMessageEndpoint extends OpenAPIRoute {
     async handle(c: Context<HonoCustomType>) {
         const lang = c.get('lang') || 'zh-CN';
         const parsedBody = telegramTestRequestSchema.safeParse(
-            await c.req.json<Pick<AdminSecurityConfig, "telegramBotToken" | "telegramChatId">>()
+            await c.req.json().catch(() => null)
         );
         if (!parsedBody.success) {
             return c.text(parsedBody.error.issues[0]?.message || t(lang, "system.telegramConfigInvalid"), 400);

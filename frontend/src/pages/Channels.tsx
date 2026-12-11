@@ -31,6 +31,8 @@ import {
   Globe,
   Cpu,
   SlidersHorizontal,
+  Activity,
+  Copy,
 } from "lucide-react";
 import { PageContainer } from "@/components/ui/page-container";
 import { useTranslation } from "react-i18next";
@@ -54,6 +56,28 @@ const channelTypes = [
   { value: "azure-openai-audio", label: "Azure OpenAI Audio" },
   { value: "azure-openai-responses", label: "Azure OpenAI Responses" },
 ];
+
+type ProviderPreset = {
+  id: string; label: string; hint: string; type: ChannelConfig["type"];
+  endpoint: string; name: string; key: string; models: string[];
+};
+const providerPresets: ProviderPreset[] = [
+  { id: "openai", label: "OpenAI", hint: "api.openai.com · chat completions", type: "openai", endpoint: "https://api.openai.com/v1/", name: "OpenAI", key: "openai", models: ["gpt-4.1", "gpt-4.1-mini", "gpt-4o-mini"] },
+  { id: "openai-responses", label: "OpenAI Responses", hint: "api.openai.com · /v1/responses", type: "openai-responses", endpoint: "https://api.openai.com/v1/", name: "OpenAI Responses", key: "openai-responses", models: ["gpt-4.1", "gpt-4.1-mini"] },
+  { id: "anthropic", label: "Anthropic Claude", hint: "api.anthropic.com · /v1/messages", type: "claude", endpoint: "https://api.anthropic.com/v1/", name: "Claude", key: "claude", models: ["claude-sonnet-4-5", "claude-haiku-4-5"] },
+  { id: "gemini", label: "Google Gemini", hint: "generativelanguage.googleapis.com", type: "gemini", endpoint: "https://generativelanguage.googleapis.com/v1beta/openai/", name: "Gemini", key: "gemini", models: ["gemini-2.5-pro", "gemini-2.5-flash"] },
+  { id: "azure", label: "Azure OpenAI", hint: "your-resource.openai.azure.com · deployment names as models", type: "azure-openai", endpoint: "https://your-resource.openai.azure.com/", name: "Azure OpenAI", key: "azure", models: [] },
+  { id: "custom", label: "OpenAI-compatible custom", hint: "any gateway speaking /v1/chat/completions", type: "openai", endpoint: "", name: "", key: "", models: [] },
+];
+
+const providerGroupOf = (config: ChannelConfig): string => {
+  const type = config.type || "openai";
+  if (type.startsWith("azure")) return "Azure OpenAI";
+  if (type.startsWith("claude")) return "Anthropic";
+  if (type === "gemini") return "Google Gemini";
+  if ((config.endpoint || "").includes("api.openai.com")) return "OpenAI";
+  return "OpenAI-compatible";
+};
 
 const channelWeightOptions = Array.from({ length: 6 }, (_, weight) => ({
   value: weight,
@@ -588,6 +612,9 @@ export function Channels({ createMode = false, editRoute = false }: { createMode
   const [editingDefaultParamsRowIndex, setEditingDefaultParamsRowIndex] = useState<number | null>(null);
   const [defaultParamsJsonValue, setDefaultParamsJsonValue] = useState("");
   const [defaultParamsJsonError, setDefaultParamsJsonError] = useState<string | null>(null);
+  const [detectResult, setDetectResult] = useState<string | null>(null);
+  const [healthByKey, setHealthByKey] = useState<Record<string, "ok" | "fail" | "unknown">>({});
+  const [testingKey, setTestingKey] = useState<string | null>(null);
 
   const { addToast } = useToast();
   const queryClient = useQueryClient();
@@ -655,8 +682,17 @@ export function Channels({ createMode = false, editRoute = false }: { createMode
     mutationFn: async ({ key, config }: { key: string; config: ChannelConfig }) => {
       return apiClient.saveChannel(key, config);
     },
-    onSuccess: () => {
+    onSuccess: (response: any, variables) => {
+      const savedType = response?.data?.type;
+      const expectedType = variables.config.type;
       queryClient.invalidateQueries({ queryKey: ["channels"] });
+      if (savedType && expectedType && savedType !== expectedType && !response?.data?.auto_corrected) {
+        addToast(t("channels.saveVerifyFailed", { type: savedType }), "error");
+        return;
+      }
+      if (response?.data?.auto_corrected && savedType) {
+        addToast(t("channels.autoCheckSetType", { type: savedType }), "success");
+      }
       addToast(editingKey ? t("channels.updateSuccess") : t("channels.addSuccess"), "success");
       closeForm();
     },
@@ -678,10 +714,70 @@ export function Channels({ createMode = false, editRoute = false }: { createMode
     },
   });
 
+  const duplicateMutation = useMutation({
+    mutationFn: async (channel: Channel) => {
+      const response = await apiClient.getChannels();
+      const all = (response.data as Channel[] | undefined) || [];
+      const fresh = all.find((item) => item.key === channel.key) || channel;
+      const config = normalizeChannelFormConfig(parseChannelValue(fresh));
+      const existingKeys = new Set(all.map((item) => item.key));
+      let newKey = `${channel.key}-copy`;
+      let suffix = 2;
+      while (existingKeys.has(newKey)) { newKey = `${channel.key}-copy-${suffix}`; suffix += 1; }
+      // Duplicates start disabled so they never take traffic by surprise.
+      await apiClient.saveChannel(newKey, {
+        ...config,
+        name: `${config.name || channel.key} copy`,
+        enabled: false,
+        auto_detect: false,
+      } as ChannelConfig);
+      return newKey;
+    },
+    onSuccess: (newKey) => {
+      queryClient.invalidateQueries({ queryKey: ["channels"] });
+      addToast(`Channel duplicated as ${newKey} (disabled)`, "success");
+    },
+    onError: (error: Error) => addToast(`Duplicate failed: ${error.message}`, "error"),
+  });
+
+  const handleTestHealth = async (channel: Channel) => {
+    setTestingKey(channel.key);
+    try {
+      const response: any = await apiClient.detectChannelApi({ channel_key: channel.key });
+      const result = response?.data;
+      const ok = result?.chat?.supported === true || result?.responses?.supported === true;
+      const known = result?.chat?.supported !== undefined || result?.responses?.supported !== undefined;
+      setHealthByKey((prev) => ({ ...prev, [channel.key]: ok ? "ok" : known ? "fail" : "unknown" }));
+      addToast(
+        ok
+          ? `${channel.key} is reachable (chat ${result?.chat?.status ?? "?"}, responses ${result?.responses?.status ?? "?"})`
+          : `${channel.key} did not answer the health probe`,
+        ok ? "success" : "error",
+      );
+    } catch (error) {
+      setHealthByKey((prev) => ({ ...prev, [channel.key]: "fail" }));
+      addToast(`Health check failed: ${error instanceof Error ? error.message : "unknown error"}`, "error");
+    } finally {
+      setTestingKey(null);
+    }
+  };
+
   const toggleEnabledMutation = useMutation({
     mutationFn: async ({ channel, enabled }: { channel: Channel; enabled: boolean }) => {
-      const config = normalizeChannelFormConfig(parseChannelValue(channel));
-      return apiClient.saveChannel(channel.key, { ...config, enabled });
+      // Re-read the stored config first: saving the whole cached config
+      // here could silently revert a just-saved edit such as channel type.
+      let freshChannel = channel;
+      try {
+        const response = await apiClient.getChannels();
+        const fresh = (response.data as Channel[] | undefined)?.find(
+          (item) => item.key === channel.key,
+        );
+        if (fresh) freshChannel = fresh;
+      } catch {
+        // Fall back to the cached copy if the refresh fails.
+      }
+      const config = normalizeChannelFormConfig(parseChannelValue(freshChannel));
+      return apiClient.saveChannel(channel.key, { ...config, enabled, auto_detect: false } as ChannelConfig);
     },
     onMutate: async ({ channel, enabled }) => {
       await queryClient.cancelQueries({ queryKey: ["channels"] });
@@ -721,6 +817,37 @@ export function Channels({ createMode = false, editRoute = false }: { createMode
     },
   });
 
+  const priorityMutation = useMutation({
+    mutationFn: async ({ channel, weight }: { channel: Channel; weight: number }) => {
+      const config = normalizeChannelFormConfig(parseChannelValue(channel));
+      return apiClient.saveChannel(channel.key, {
+        ...config,
+        weight: normalizeChannelWeight(weight),
+        auto_detect: false,
+      } as ChannelConfig);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["channels"] });
+      addToast("Priority updated — higher weight is tried first, lower weights are failover", "success");
+    },
+    onError: (error: Error) => addToast(error.message, "error"),
+  });
+
+  const applyPreset = (preset: ProviderPreset) => {
+    const models = preset.models.map((id) => ({ id, name: id, enabled: true }));
+    setFormData((prev) => ({
+      ...prev,
+      type: preset.type,
+      endpoint: preset.endpoint,
+      name: prev.name || preset.name,
+      models,
+    }));
+    setModelRows(models.length ? buildRowsFromModels(models) : [createEmptyModelRow()]);
+    setModelJsonValue(serializeModels(models));
+    if (!channelKey && preset.key) setChannelKey(preset.key);
+    addToast(`${preset.label} preset applied — add your API key, then Save`, "success");
+  };
+
   const fetchModelsMutation = useMutation({
     mutationFn: async (config: ChannelConfig) => {
       return apiClient.fetchChannelModels(config);
@@ -743,6 +870,52 @@ export function Channels({ createMode = false, editRoute = false }: { createMode
     },
   });
 
+  const detectMutation = useMutation({
+    mutationFn: async (config: ChannelConfig) => {
+      return apiClient.detectChannelApi(config);
+    },
+    onSuccess: (response: any) => {
+      const result = response?.data;
+      if (!result) return;
+      const label = (probe: any) =>
+        probe?.supported === true ? "✓" : probe?.supported === false ? "✗" : "?";
+      setDetectResult(
+        t("channels.autoCheckResult", {
+          chat: `${label(result.chat)} (${result.chat?.status ?? 0})`,
+          responses: `${label(result.responses)} (${result.responses?.status ?? 0})`,
+        }),
+      );
+      if (result.recommended_type && result.recommended_type !== formData.type) {
+        setFormData((prev) => ({
+          ...prev,
+          type: result.recommended_type as ChannelConfig["type"],
+        }));
+        addToast(t("channels.autoCheckSetType", { type: result.recommended_type }), "success");
+      } else if (!result.recommended_type) {
+        addToast(t("channels.autoCheckInconclusive"), "error");
+      }
+    },
+    onError: (error: Error) => {
+      addToast(error.message, "error");
+    },
+  });
+
+  const handleAutoCheck = () => {
+    const apiKeys = parseApiKeys(apiKeysInput);
+    if (!formData.endpoint || apiKeys.length === 0) {
+      addToast(t("channels.fillTypeEndpointKey"), "error");
+      return;
+    }
+    const modelResult = resolveCurrentModels();
+    const config = normalizeChannelFormConfig({
+      ...formData,
+      api_keys: apiKeys,
+      models: modelResult.error ? formData.models : modelResult.models,
+    });
+    setDetectResult(null);
+    detectMutation.mutate(config);
+  };
+
   const resetForm = useCallback(() => {
     setFormData(createDefaultChannelFormData());
     setChannelKey("");
@@ -761,6 +934,7 @@ export function Channels({ createMode = false, editRoute = false }: { createMode
     setDefaultParamsJsonError(null);
     setEditingKey(null);
     setEditMode("form");
+    setDetectResult(null);
   }, []);
 
   useEffect(() => {
@@ -1113,6 +1287,14 @@ export function Channels({ createMode = false, editRoute = false }: { createMode
       channel.key.toLowerCase().includes(normalizedSearchQuery)
     );
   });
+  const groupOrder = ["OpenAI", "Anthropic", "Google Gemini", "Azure OpenAI", "OpenAI-compatible"];
+  const sortedFilteredData = [...(filteredData || [])].sort((a, b) => {
+    const configA = normalizeChannelFormConfig(parseChannelValue(a));
+    const configB = normalizeChannelFormConfig(parseChannelValue(b));
+    const groupDiff = groupOrder.indexOf(providerGroupOf(configA)) - groupOrder.indexOf(providerGroupOf(configB));
+    if (groupDiff !== 0) return groupDiff;
+    return (configB.weight ?? 0) - (configA.weight ?? 0);
+  });
   const endpointPreview = getChannelEndpointPreview(formData.type, formData.endpoint);
   const endpointPlaceholder = getChannelEndpointPlaceholder(formData.type);
   const renderModelSummaryBadge = (modelSummary: string, modelTooltipText: string, className: string) => {
@@ -1207,7 +1389,7 @@ export function Channels({ createMode = false, editRoute = false }: { createMode
           <TooltipProvider delayDuration={120}>
             <Card>
             <div className="divide-y">
-              {filteredData?.map((channel) => {
+              {sortedFilteredData.map((channel, channelIndex) => {
                 const rawConfig = parseChannelValue(channel);
                 const config = normalizeChannelFormConfig(rawConfig);
                 const models = config.models || [];
@@ -1225,8 +1407,25 @@ export function Channels({ createMode = false, editRoute = false }: { createMode
                 const isEnabled = config.enabled !== false;
                 const isToggling =
                   toggleEnabledMutation.isPending && toggleEnabledMutation.variables?.channel.key === channel.key;
+                const group = providerGroupOf(config);
+                const previousGroup = channelIndex > 0
+                  ? providerGroupOf(normalizeChannelFormConfig(parseChannelValue(sortedFilteredData[channelIndex - 1])))
+                  : null;
+                const healthLabel = healthByKey[channel.key] === "ok" ? "Healthy"
+                  : healthByKey[channel.key] === "fail" ? "Health check failed"
+                  : isEnabled ? "Enabled · not tested" : "Disabled";
+                const modelChips = models.filter((model) => model.enabled !== false).slice(0, 6);
 
                 return (
+                  <>
+                  {group !== previousGroup && (
+                    <div key={`group-${group}`} className="flex items-center justify-between bg-muted/40 px-4 py-2">
+                      <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{group}</span>
+                      <span className="text-xs text-muted-foreground">
+                        {sortedFilteredData.filter((item) => providerGroupOf(normalizeChannelFormConfig(parseChannelValue(item))) === group).length} channel(s) · higher priority tried first
+                      </span>
+                    </div>
+                  )}
                   <div key={channel.key} className="p-4 hover:bg-muted/30 transition-colors">
                     <div className="md:hidden space-y-3">
                       <div className="flex items-start justify-between">
@@ -1247,13 +1446,27 @@ export function Channels({ createMode = false, editRoute = false }: { createMode
                             <MoreHorizontal className="h-4 w-4" />
                           </Button>
                           {isMenuOpen && (
-                            <div className="absolute right-0 top-full mt-1 w-32 bg-popover border rounded-lg shadow-lg py-1 z-10">
+                            <div className="absolute right-0 top-full mt-1 w-40 bg-popover border rounded-lg shadow-lg py-1 z-10">
                               <button
                                 className="w-full px-3 py-2 text-sm text-left hover:bg-muted flex items-center gap-2"
                                 onClick={() => handleEdit(channel)}
                               >
                                 <Pencil className="h-4 w-4" />
                                 {t("common.edit")}
+                              </button>
+                              <button
+                                className="w-full px-3 py-2 text-sm text-left hover:bg-muted flex items-center gap-2"
+                                onClick={() => handleTestHealth(channel)}
+                              >
+                                <Activity className="h-4 w-4" />
+                                Test health
+                              </button>
+                              <button
+                                className="w-full px-3 py-2 text-sm text-left hover:bg-muted flex items-center gap-2"
+                                onClick={() => duplicateMutation.mutate(channel)}
+                              >
+                                <Copy className="h-4 w-4" />
+                                Duplicate
                               </button>
                               <button
                                 className="w-full px-3 py-2 text-sm text-left hover:bg-muted flex items-center gap-2 text-destructive"
@@ -1273,12 +1486,28 @@ export function Channels({ createMode = false, editRoute = false }: { createMode
                         {renderModelSummaryBadge(
                           modelSummary,
                           modelTooltipText,
-                          "px-2 py-0.5 rounded bg-indigo-500/10 text-indigo-500 text-xs",
+                          "px-2 py-0.5 rounded bg-primary/10 text-primary text-xs",
                         )}
                         <span className="px-2 py-0.5 rounded bg-amber-500/10 text-amber-600 text-xs">
-                          {config.weight ?? 0}
+                          Priority {config.weight ?? 0}
+                        </span>
+                        <span className={cn("px-2 py-0.5 rounded text-xs",
+                          healthByKey[channel.key] === "ok" ? "bg-emerald-500/10 text-emerald-600"
+                          : healthByKey[channel.key] === "fail" ? "bg-rose-500/10 text-rose-600"
+                          : "bg-muted text-muted-foreground")}>
+                          {healthLabel}
                         </span>
                       </div>
+                      {modelChips.length > 0 && (
+                        <div className="flex flex-wrap gap-1">
+                          {modelChips.map((model) => (
+                            <span key={model.id} className="rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground">{model.name || model.id}</span>
+                          ))}
+                          {models.length > modelChips.length && (
+                            <span className="rounded bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground">+{models.length - modelChips.length} more</span>
+                          )}
+                        </div>
+                      )}
                       <div className="flex items-center justify-between rounded-lg border bg-muted/20 px-3 py-2">
                         <div>
                           <div className="text-sm font-medium">{t("channels.runningStatus")}</div>
@@ -1304,8 +1533,27 @@ export function Channels({ createMode = false, editRoute = false }: { createMode
 
                     <div className="hidden md:flex md:items-center md:gap-4">
                       <div className="flex-1 min-w-0">
-                        <div className="font-medium">{config.name}</div>
-                        <div className="text-xs text-muted-foreground font-mono">{channel.key}</div>
+                        <div className="flex items-center gap-2 font-medium">
+                          <span
+                            title={healthByKey[channel.key] === "ok" ? "Health check passed" : healthByKey[channel.key] === "fail" ? "Health check failed" : isEnabled ? "Enabled" : "Disabled"}
+                            className={cn("h-2 w-2 shrink-0 rounded-full",
+                              healthByKey[channel.key] === "ok" ? "bg-emerald-400"
+                              : healthByKey[channel.key] === "fail" ? "bg-rose-400"
+                              : isEnabled ? "bg-emerald-400/70" : "bg-zinc-500")}
+                          />
+                          {config.name}
+                        </div>
+                        <div className="text-xs text-muted-foreground font-mono">{channel.key} · {healthLabel}</div>
+                        {modelChips.length > 0 && (
+                          <div className="mt-1 flex flex-wrap gap-1">
+                            {modelChips.map((model) => (
+                              <span key={model.id} className="rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground">{model.name || model.id}</span>
+                            ))}
+                            {models.length > modelChips.length && (
+                              <span className="rounded bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground">+{models.length - modelChips.length} more</span>
+                            )}
+                          </div>
+                        )}
                       </div>
                       <div className="flex items-center">
                         <span className="px-2 py-1 rounded-md bg-muted text-muted-foreground text-xs font-medium whitespace-nowrap">
@@ -1319,13 +1567,19 @@ export function Channels({ createMode = false, editRoute = false }: { createMode
                         {renderModelSummaryBadge(
                           modelSummary,
                           modelTooltipText,
-                          "text-indigo-500 bg-indigo-500/10 px-3 h-6 rounded-full flex items-center justify-center",
+                          "text-primary bg-primary/10 px-3 h-6 rounded-full flex items-center justify-center",
                         )}
                       </div>
-                      <div className="text-xs text-center flex-shrink-0">
-                        <span className="text-amber-600 bg-amber-500/10 w-6 h-6 rounded-full flex items-center justify-center">
-                          {config.weight ?? 0}
+                      <div className="flex items-center gap-1 text-xs flex-shrink-0" title="Failover priority: higher is tried first">
+                        <Button variant="ghost" size="sm" className="h-6 w-6 px-0" aria-label="Lower priority"
+                          disabled={(config.weight ?? 0) <= 0 || priorityMutation.isPending}
+                          onClick={() => priorityMutation.mutate({ channel, weight: (config.weight ?? 0) - 1 })}>−</Button>
+                        <span className="text-amber-600 bg-amber-500/10 px-2 h-6 rounded-full flex items-center justify-center font-medium">
+                          P{config.weight ?? 0}
                         </span>
+                        <Button variant="ghost" size="sm" className="h-6 w-6 px-0" aria-label="Raise priority"
+                          disabled={(config.weight ?? 0) >= 5 || priorityMutation.isPending}
+                          onClick={() => priorityMutation.mutate({ channel, weight: (config.weight ?? 0) + 1 })}>+</Button>
                       </div>
                       <div className="flex items-center justify-between gap-2 flex-shrink-0">
                         <Switch
@@ -1336,7 +1590,15 @@ export function Channels({ createMode = false, editRoute = false }: { createMode
                         />
                       </div>
                       <div className="flex items-center gap-1 flex-shrink-0">
-                        <Button variant="ghost" className="w-8 h-8" size="sm" onClick={() => handleEdit(channel)}>
+                        <Button variant="ghost" className="w-8 h-8" size="sm" title="Test health"
+                          disabled={testingKey === channel.key} onClick={() => handleTestHealth(channel)}>
+                          <Activity className={cn("h-4 w-4", testingKey === channel.key && "animate-pulse text-primary")} />
+                        </Button>
+                        <Button variant="ghost" className="w-8 h-8" size="sm" title="Duplicate channel (starts disabled)"
+                          disabled={duplicateMutation.isPending} onClick={() => duplicateMutation.mutate(channel)}>
+                          <Copy className="h-4 w-4" />
+                        </Button>
+                        <Button variant="ghost" className="w-8 h-8" size="sm" title={t("common.edit")} onClick={() => handleEdit(channel)}>
                           <Pencil className="h-4 w-4" />
                         </Button>
                         <Button
@@ -1350,9 +1612,10 @@ export function Channels({ createMode = false, editRoute = false }: { createMode
                       </div>
                     </div>
                   </div>
+                  </>
                 );
               })}
-              {filteredData?.length === 0 && (
+              {sortedFilteredData.length === 0 && (
                 <div className="p-8 text-center text-muted-foreground">{t("channels.noMatchingChannels")}</div>
               )}
             </div>
@@ -1396,6 +1659,34 @@ export function Channels({ createMode = false, editRoute = false }: { createMode
         </div>
 
         <div className="space-y-6">
+          {!editingKey && editMode === "form" && (
+            <Card>
+              <CardContent className="p-5">
+                <h3 className="font-medium">Provider presets</h3>
+                <p className="text-sm text-muted-foreground mb-4">
+                  Pick a provider to prefill type, endpoint and starter models. You only add the API key.
+                </p>
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                  {providerPresets.map((preset) => (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      onClick={() => applyPreset(preset)}
+                      className="rounded-lg border bg-muted/20 px-3 py-2.5 text-left transition-colors hover:border-primary/50 hover:bg-muted/40"
+                    >
+                      <span className="block text-sm font-medium">{preset.label}</span>
+                      <span className="mt-0.5 block text-xs text-muted-foreground">{preset.hint}</span>
+                      {preset.models.length > 0 && (
+                        <span className="mt-1 block truncate font-mono text-[11px] text-muted-foreground">
+                          {preset.models.join(", ")}
+                        </span>
+                      )}
+                    </button>
+                  ))}
+                </div>
+              </CardContent>
+            </Card>
+          )}
           <Card>
             <CardContent className="p-5">
               <h3 className="font-medium">{t("channels.channelKey")}</h3>
@@ -1430,16 +1721,31 @@ export function Channels({ createMode = false, editRoute = false }: { createMode
                       <Label className="text-sm">
                         {t("channels.channelTypeRequired")} <span className="text-destructive">*</span>
                       </Label>
-                      <Select
-                        value={formData.type}
-                        onChange={(e) => setFormData({ ...formData, type: e.target.value as ChannelConfig["type"] })}
-                      >
-                        {channelTypes.map((type) => (
-                          <option key={type.value} value={type.value}>
-                            {type.label}
-                          </option>
-                        ))}
-                      </Select>
+                      <div className="flex items-center gap-2">
+                        <Select
+                          value={formData.type}
+                          onChange={(e) => setFormData({ ...formData, type: e.target.value as ChannelConfig["type"] })}
+                        >
+                          {channelTypes.map((type) => (
+                            <option key={type.value} value={type.value}>
+                              {type.label}
+                            </option>
+                          ))}
+                        </Select>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          onClick={handleAutoCheck}
+                          disabled={detectMutation.isPending}
+                          title={t("channels.autoCheckHint")}
+                        >
+                          <RefreshCw className={cn("h-4 w-4", detectMutation.isPending && "animate-spin")} />
+                          {t("channels.autoCheck")}
+                        </Button>
+                      </div>
+                      {detectResult && (
+                        <p className="text-xs text-muted-foreground">{detectResult}</p>
+                      )}
                     </div>
                     <div className="space-y-2">
                       <Label className="text-sm">{t("channels.channelWeight")}</Label>

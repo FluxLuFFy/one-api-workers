@@ -3,7 +3,7 @@ import { fromHono } from 'chanfana';
 import { DBInitializeEndpoint } from "./db_api"
 import db from "../db"
 import {
-    ChannelGetEndpoint, ChannelUpsertEndpoint, ChannelDeleteEndpoint, ChannelFetchModelsEndpoint
+    ChannelGetEndpoint, ChannelUpsertEndpoint, ChannelDeleteEndpoint, ChannelFetchModelsEndpoint, ChannelDetectEndpoint
 } from "./channel_api"
 import {
     TokenListEndpoint, TokenUpsertEndpoint, TokenDeleteEndpoint, TokenResetUsageEndpoint
@@ -20,6 +20,7 @@ import {
     TelegramTestMessageEndpoint,
 } from "./system_api"
 import {
+    timingSafeEqual,
     AdminLoginStartEndpoint,
     AdminLoginVerifyEndpoint,
     AdminLogoutEndpoint,
@@ -50,6 +51,9 @@ const PUBLIC_AUTH_ROUTES = new Set([
 app.use('/api/admin/*', async (c, next) => {
     await db.ensureReady(c);
     await next();
+    // Admin data (channel configs incl. type) must never be served from a
+    // browser/proxy cache; stale reads made saves look like they vanished.
+    c.header('Cache-Control', 'no-store');
 });
 
 // Authentication Middleware - using environment variable or admin session
@@ -75,7 +79,7 @@ app.use('/api/admin/*', async (c, next) => {
     const token = c.req.header('x-admin-token');
     const adminToken = c.env.ADMIN_TOKEN;
 
-    if (!securityEnabled && token && adminToken && token === adminToken) {
+    if (!securityEnabled && token && adminToken && timingSafeEqual(token, adminToken)) {
         await next();
         return;
     }
@@ -99,6 +103,7 @@ api.get("/api/admin/channel", ChannelGetEndpoint)
 api.post("/api/admin/channel/:key", ChannelUpsertEndpoint)
 api.delete("/api/admin/channel/:key", ChannelDeleteEndpoint)
 api.post("/api/admin/channel/models/fetch", ChannelFetchModelsEndpoint)
+api.post("/api/admin/channel-detect", ChannelDetectEndpoint)
 
 // Token management routes
 api.get("/api/admin/token", TokenListEndpoint)

@@ -558,7 +558,7 @@ export default {
         }
 
         const proxyRequest = buildProxyRequest(c.req.raw, openaiReq, config);
-        const response = await fetch(proxyRequest);
+        const response = await fetch(proxyRequest, { signal: AbortSignal.any([c.req.raw.signal, AbortSignal.timeout(180_000)]) });
         trackingState.upstreamStatus = response.status;
 
         if (stream) {
@@ -584,9 +584,7 @@ export default {
             try {
                 const resJson = await response.clone().json() as OpenAIResponse & Record<string, any>;
                 const usage = normalizeResponsesUsage(resJson?.usage);
-                if (usage) {
-                    await saveUsage(usage);
-                }
+                await saveUsage(usage ?? { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 });
                 const claudeResp = convertOpenAIResponseToClaude(resJson);
                 const headers = new Headers(response.headers);
                 headers.set("content-type", "application/json");

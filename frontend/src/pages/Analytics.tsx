@@ -16,7 +16,9 @@ import { Select } from "@/components/ui/select";
 import { useBillingConfig } from "@/hooks/use-billing-config";
 import { readScopedCache, writeScopedCache } from "@/lib/local-cache";
 import { cn, formatCompactNumber, formatCurrency } from "@/lib/utils";
-import { Activity, CircleDollarSign, Clock3, DatabaseZap, RefreshCw, ShieldCheck } from "lucide-react";
+import { Activity, CircleDollarSign, Clock3, Cpu, DatabaseZap, Key, Link as LinkIcon, RefreshCw, ShieldCheck } from "lucide-react";
+import { QuickStartPanel, GATEWAY_BASE_URL } from "@/components/QuickStartPanel";
+import { CopyButton } from "@/components/ui/copy-button";
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -132,6 +134,7 @@ export function Analytics() {
     },
     initialData: overviewCacheEntry?.data,
     initialDataUpdatedAt: overviewCacheEntry?.updatedAt,
+    refetchInterval: 30_000,
   });
 
   const trendQuery = useQuery({
@@ -144,6 +147,7 @@ export function Analytics() {
     },
     initialData: trendCacheEntry?.data,
     initialDataUpdatedAt: trendCacheEntry?.updatedAt,
+    refetchInterval: 30_000,
   });
 
   const tokenBreakdownQuery = useQuery({
@@ -193,6 +197,41 @@ export function Analytics() {
     initialData: providerBreakdownCacheEntry?.data,
     initialDataUpdatedAt: providerBreakdownCacheEntry?.updatedAt,
   });
+
+  const channelsQuery = useQuery({
+    queryKey: ["inventory", "channels"],
+    queryFn: async () => ((await apiClient.getChannels()).data || []) as Array<{ key: string; value: any }>,
+  });
+  const tokensQuery = useQuery({
+    queryKey: ["inventory", "tokens"],
+    queryFn: async () => ((await apiClient.getTokens()).data || []) as Array<{ key: string; value: any }>,
+  });
+
+  const inventory = useMemo(() => {
+    const parse = (value: any) => {
+      if (!value) return {};
+      if (typeof value === "string") { try { return JSON.parse(value); } catch { return {}; } }
+      return value;
+    };
+    const channels = channelsQuery.data || [];
+    const models = new Set<string>();
+    let enabledChannels = 0;
+    for (const channel of channels) {
+      const config = parse(channel.value);
+      if (config.enabled !== false) enabledChannels += 1;
+      for (const model of config.models || []) {
+        if (model?.name && model.enabled !== false) models.add(model.name);
+      }
+    }
+    return {
+      channelCount: channels.length,
+      enabledChannels,
+      tokenCount: (tokensQuery.data || []).length,
+      models: [...models].sort(),
+      loading: channelsQuery.isLoading || tokensQuery.isLoading,
+      online: !channelsQuery.isError && !tokensQuery.isError,
+    };
+  }, [channelsQuery.data, tokensQuery.data, channelsQuery.isLoading, tokensQuery.isLoading, channelsQuery.isError, tokensQuery.isError]);
 
   const breakdownDataMap: Record<AnalyticsBreakdownDimension, AnalyticsBreakdownData | undefined> = {
     token: tokenBreakdownQuery.data,
@@ -252,6 +291,47 @@ export function Analytics() {
       }
     >
       <div className="space-y-6">
+        <div className="grid grid-cols-2 gap-4 xl:grid-cols-4">
+          <Card>
+            <CardHeader className="pb-2">
+              <CardDescription className="flex items-center gap-2"><LinkIcon className="h-3.5 w-3.5 text-primary" />Channels</CardDescription>
+              <CardTitle className="text-3xl">{inventory.loading ? "…" : inventory.channelCount}</CardTitle>
+            </CardHeader>
+            <CardContent className="text-sm text-muted-foreground">{inventory.enabledChannels} enabled</CardContent>
+          </Card>
+          <Card>
+            <CardHeader className="pb-2">
+              <CardDescription className="flex items-center gap-2"><Key className="h-3.5 w-3.5 text-primary" />Tokens</CardDescription>
+              <CardTitle className="text-3xl">{inventory.loading ? "…" : inventory.tokenCount}</CardTitle>
+            </CardHeader>
+            <CardContent className="text-sm text-muted-foreground">API keys issued</CardContent>
+          </Card>
+          <Card>
+            <CardHeader className="pb-2">
+              <CardDescription className="flex items-center gap-2"><Cpu className="h-3.5 w-3.5 text-primary" />Models</CardDescription>
+              <CardTitle className="text-3xl">{inventory.loading ? "…" : inventory.models.length}</CardTitle>
+            </CardHeader>
+            <CardContent className="truncate text-sm text-muted-foreground" title={inventory.models.join(", ")}>
+              {inventory.models.slice(0, 3).join(", ") || "No models configured"}
+            </CardContent>
+          </Card>
+          <Card>
+            <CardHeader className="pb-2">
+              <CardDescription className="flex items-center gap-2">
+                <span className={`h-2 w-2 rounded-full ${inventory.online ? "bg-emerald-400" : "bg-rose-400"}`} />
+                Gateway status
+              </CardDescription>
+              <CardTitle className="text-3xl">{inventory.online ? "Online" : "Degraded"}</CardTitle>
+            </CardHeader>
+            <CardContent className="flex items-center justify-between gap-2 text-sm text-muted-foreground">
+              <span className="truncate font-mono text-xs">{GATEWAY_BASE_URL}</span>
+              <CopyButton text={GATEWAY_BASE_URL} title="Copy base URL" />
+            </CardContent>
+          </Card>
+        </div>
+
+        <QuickStartPanel models={inventory.models} />
+
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-5">
           <Card className="border-0">
             <CardHeader className="pb-3">
@@ -308,6 +388,30 @@ export function Analytics() {
             </CardContent>
           </Card>
         </div>
+
+        {overview?.windows && (
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+            {([
+              ["Today", overview.windows.today],
+              ["Last 7 days", overview.windows.last7Days],
+              ["Last 30 days", overview.windows.last30Days],
+            ] as const).map(([label, windowTotals]) => (
+              <Card key={label} className="border-0">
+                <CardHeader className="pb-2">
+                  <CardDescription>{label}</CardDescription>
+                  <CardTitle className="text-2xl">
+                    {formatCompactNumber(windowTotals.requests)} requests
+                  </CardTitle>
+                </CardHeader>
+                <CardContent className="text-sm text-muted-foreground">
+                  {formatCompactNumber(windowTotals.successes)} successful ·{" "}
+                  {formatCompactNumber(windowTotals.failures)} failed ·{" "}
+                  {formatCompactNumber(windowTotals.totalTokens)} tokens
+                </CardContent>
+              </Card>
+            ))}
+          </div>
+        )}
 
         {!trend || trend.points.length === 0 ? (
           <Card className="border-0 flex flex-col items-center justify-center py-16">

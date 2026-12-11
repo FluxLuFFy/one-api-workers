@@ -19,6 +19,18 @@ import {
 } from "./provider-registry";
 
 const RETRYABLE_STATUS_CODES = new Set([401, 403, 408, 409, 429, 500, 502, 503, 504, 529]);
+// Channel-dead statuses: don't retry same channel, but do fall back.
+const FALLBACK_ONLY_STATUS_CODES = new Set([402, 404, 422]);
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+const backoffMs = (attemptIndex: number, response?: Response): number => {
+    const retryAfter = Number(response?.headers.get("retry-after"));
+    if (Number.isFinite(retryAfter) && retryAfter > 0) {
+        return Math.min(retryAfter * 1000, 10_000);
+    }
+    return Math.min(300 * 2 ** attemptIndex, 5_000) + Math.random() * 200;
+};
 
 type ChannelExecutionResult = {
     response: Response
@@ -195,7 +207,21 @@ const executeChannelWithRetries = async (
 
                 return {
                     response,
-                    shouldFallback: false,
+                    shouldFallback: FALLBACK_ONLY_STATUS_CODES.has(response.status),
+                    errorCode: `http_${response.status}`,
+                    errorSummary,
+                };
+            }
+
+            // Auth failure with no other key to rotate to: retrying the
+            // same dead key only amplifies load; fall back immediately.
+            if ((response.status === 401 || response.status === 403)
+                && (!normalizedConfig.auto_rotate || normalizedConfig.api_keys.length <= 1)) {
+                const errorSummary = await summarizeErrorFromResponse(response);
+                trackingState.errorSummary = errorSummary;
+                return {
+                    response,
+                    shouldFallback: true,
                     errorCode: `http_${response.status}`,
                     errorSummary,
                 };
@@ -221,7 +247,9 @@ const executeChannelWithRetries = async (
                 };
             }
 
+            const waitMs = backoffMs(attemptIndex, response);
             await discardResponse(response);
+            await sleep(waitMs);
             currentKey = pickRetryKey(normalizedConfig, currentKey, usedKeys);
             trackingState.retryCount += 1;
         } catch (error) {
@@ -247,6 +275,7 @@ const executeChannelWithRetries = async (
             }
 
             trackingState.upstreamStatus = 0;
+            await sleep(backoffMs(attemptIndex));
             currentKey = pickRetryKey(normalizedConfig, currentKey, usedKeys);
             trackingState.retryCount += 1;
         }

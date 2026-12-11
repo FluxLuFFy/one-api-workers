@@ -32,6 +32,9 @@ export type OpenAIResponsesStreamEvent = {
 
 export const normalizeUsage = (raw?: OpenAIResponsesUsage): Usage | null => {
     if (!raw) return null
+    const hasNumeric = [raw.prompt_tokens, raw.input_tokens, raw.completion_tokens, raw.output_tokens, raw.total_tokens]
+        .some((value) => typeof value === "number" && Number.isFinite(value))
+    if (!hasNumeric) return null
 
     const cachedTokens =
         raw.input_tokens_details?.cached_tokens ??

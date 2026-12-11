@@ -200,7 +200,13 @@
       "modelJsonIdEmpty": "Model ID in JSON cannot be empty",
       "defaultParamsJsonInvalid": "Invalid default parameters JSON",
       "defaultParamsJsonMustBeObject": "Default parameters must be a JSON object"
-    }
+    },
+    "autoCheck": "Auto check",
+    "autoCheckHint": "Probe upstream: chat completions vs responses",
+    "autoCheckResult": "Chat: {{chat}} · Responses: {{responses}}",
+    "autoCheckSetType": "Type set to {{type}} — save to persist",
+    "autoCheckInconclusive": "Auto check inconclusive (auth/model/network) — type unchanged",
+    "saveVerifyFailed": "Save did not persist (stored type: {{type}}). Please retry."
   },
   "tokens": {
     "title": "Tokens",

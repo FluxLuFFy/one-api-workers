@@ -1,8 +1,17 @@
 import { Context } from "hono";
 
-import { BILLING_RAW_SCALE, LEGACY_TO_RAW_FACTOR } from "../billing";
-import { DEFAULT_USAGE_ANALYTICS_DATASET_NAME } from "./usage-logger";
+import { ensureRequestLogsTable } from "./usage-logger";
 import { t } from "../i18n";
+
+/**
+ * Dashboard analytics backed by the D1 `request_logs` table.
+ *
+ * Previously these queries hit Cloudflare Analytics Engine, which is not
+ * enabled on this account (no paid plan): writes were no-ops (no binding)
+ * and queries were disabled, so every dashboard number was permanently 0.
+ * Response shapes are unchanged so the existing UI works as-is; `sampled`
+ * is now false because D1 rows are exact, not sampled.
+ */
 
 export type AnalyticsRange = "24h" | "7d" | "30d" | "90d";
 export type AnalyticsBreakdownDimension = "token" | "channel" | "model" | "provider";
@@ -25,31 +34,6 @@ export type UsageLogFilterDimension =
     | "errorCode"
     | "errorSummary";
 
-type RangeConfig = {
-    lookbackValue: string;
-    lookbackUnit: "HOUR" | "DAY";
-    bucketValue: string;
-    bucketUnit: "HOUR" | "DAY";
-    bucketLabel: string;
-    bucketCount: number;
-}
-
-type TimeWindow = {
-    range?: AnalyticsRange;
-    startTime?: string;
-    endTime?: string;
-    whereClause: string;
-}
-
-type AnalyticsQueryRawResult<T extends Record<string, unknown>> = {
-    data: T[];
-    meta?: Array<{ name?: string; type?: string }>;
-}
-
-type DatasetColumnSupport = {
-    availableColumns: Set<string>;
-}
-
 type UsageLogQueryParams = {
     start?: string;
     end?: string;
@@ -57,7 +41,7 @@ type UsageLogQueryParams = {
     keyword?: string;
     result?: string;
     page?: string;
-}
+};
 
 export class AnalyticsQueryValidationError extends Error {}
 
@@ -79,173 +63,52 @@ export class AnalyticsQueryTimeoutError extends AnalyticsQueryUpstreamError {
 }
 
 const USAGE_LOG_PAGE_SIZE = 50;
-const ANALYTICS_QUERY_TIMEOUT_MS = 10_000;
+const DAY_MS = 24 * 60 * 60 * 1000;
 
-const RANGE_CONFIG: Record<AnalyticsRange, RangeConfig> = {
-    "24h": {
-        lookbackValue: "24",
-        lookbackUnit: "HOUR",
-        bucketValue: "1",
-        bucketUnit: "HOUR",
-        bucketLabel: "1h",
-        bucketCount: 24,
-    },
-    "7d": {
-        lookbackValue: "7",
-        lookbackUnit: "DAY",
-        bucketValue: "1",
-        bucketUnit: "DAY",
-        bucketLabel: "1d",
-        bucketCount: 7,
-    },
-    "30d": {
-        lookbackValue: "30",
-        lookbackUnit: "DAY",
-        bucketValue: "1",
-        bucketUnit: "DAY",
-        bucketLabel: "1d",
-        bucketCount: 30,
-    },
-    "90d": {
-        lookbackValue: "90",
-        lookbackUnit: "DAY",
-        bucketValue: "1",
-        bucketUnit: "DAY",
-        bucketLabel: "1d",
-        bucketCount: 90,
-    },
+const RANGE_MS: Record<AnalyticsRange, number> = {
+    "24h": DAY_MS,
+    "7d": 7 * DAY_MS,
+    "30d": 30 * DAY_MS,
+    "90d": 90 * DAY_MS,
 };
 
-const BLOB_FIELDS = {
-    routeId: "blob1",
-    tokenName: "blob2",
-    channelKey: "blob3",
-    providerType: "blob4",
-    requestedModel: "blob5",
-    upstreamModel: "blob6",
-    result: "blob7",
-    streamMode: "blob8",
-    errorCode: "blob9",
-    statusFamily: "blob10",
-    requestId: "blob11",
-    traceId: "blob12",
-    clientIp: "blob13",
-    userAgent: "blob14",
-    country: "blob15",
-    region: "blob16",
-    city: "blob17",
-    colo: "blob18",
-    timezone: "blob19",
-    errorSummary: "blob20",
-} as const;
-
-const DOUBLE_FIELDS = {
-    promptTokens: "double1",
-    completionTokens: "double2",
-    cachedTokens: "double3",
-    totalTokens: "double4",
-    totalCost: "double5",
-    latencyMs: "double6",
-    retryCount: "double7",
-    upstreamStatus: "double8",
-    successFlag: "double9",
-    billingScale: "double10",
-    cacheCost: "double11",
-} as const;
-
-const BREAKDOWN_FIELDS: Record<AnalyticsBreakdownDimension, string> = {
-    token: BLOB_FIELDS.tokenName,
-    channel: BLOB_FIELDS.channelKey,
-    model: BLOB_FIELDS.requestedModel,
-    provider: BLOB_FIELDS.providerType,
+const BREAKDOWN_COLUMNS: Record<AnalyticsBreakdownDimension, string> = {
+    token: "token_name",
+    channel: "channel_key",
+    model: "requested_model",
+    provider: "provider_type",
 };
 
-const LOG_FILTER_FIELDS: Record<UsageLogFilterDimension, string> = {
-    route: BLOB_FIELDS.routeId,
-    token: BLOB_FIELDS.tokenName,
-    channel: BLOB_FIELDS.channelKey,
-    model: BLOB_FIELDS.requestedModel,
-    provider: BLOB_FIELDS.providerType,
-    requestId: BLOB_FIELDS.requestId,
-    traceId: BLOB_FIELDS.traceId,
-    clientIp: BLOB_FIELDS.clientIp,
-    userAgent: BLOB_FIELDS.userAgent,
-    country: BLOB_FIELDS.country,
-    region: BLOB_FIELDS.region,
-    city: BLOB_FIELDS.city,
-    colo: BLOB_FIELDS.colo,
-    timezone: BLOB_FIELDS.timezone,
-    result: BLOB_FIELDS.result,
-    errorCode: BLOB_FIELDS.errorCode,
-    errorSummary: BLOB_FIELDS.errorSummary,
-};
-
-const LEGACY_BLOB_COLUMNS = [
-    BLOB_FIELDS.routeId,
-    BLOB_FIELDS.tokenName,
-    BLOB_FIELDS.channelKey,
-    BLOB_FIELDS.providerType,
-    BLOB_FIELDS.requestedModel,
-    BLOB_FIELDS.upstreamModel,
-    BLOB_FIELDS.result,
-    BLOB_FIELDS.streamMode,
-    BLOB_FIELDS.errorCode,
-    BLOB_FIELDS.statusFamily,
-];
-
-const EXTENDED_LOG_COLUMNS = [
-    BLOB_FIELDS.requestId,
-    BLOB_FIELDS.traceId,
-    BLOB_FIELDS.clientIp,
-    BLOB_FIELDS.userAgent,
-    BLOB_FIELDS.country,
-    BLOB_FIELDS.region,
-    BLOB_FIELDS.city,
-    BLOB_FIELDS.colo,
-    BLOB_FIELDS.timezone,
-    BLOB_FIELDS.errorSummary,
-];
-
-const USAGE_LOG_NUMERIC_COLUMNS = [
-    DOUBLE_FIELDS.promptTokens,
-    DOUBLE_FIELDS.completionTokens,
-    DOUBLE_FIELDS.cachedTokens,
-    DOUBLE_FIELDS.totalTokens,
-    DOUBLE_FIELDS.totalCost,
-    DOUBLE_FIELDS.latencyMs,
-    DOUBLE_FIELDS.retryCount,
-    DOUBLE_FIELDS.upstreamStatus,
-    DOUBLE_FIELDS.successFlag,
-    DOUBLE_FIELDS.billingScale,
-    DOUBLE_FIELDS.cacheCost,
-];
-
-const DATASET_COLUMN_SUPPORT_CACHE_TTL_MS = 60_000;
-const DATASET_COLUMN_SUPPORT_CACHE = new Map<string, {
-    expiresAt: number;
-    promise: Promise<DatasetColumnSupport>;
-}>();
-
-const sanitizeDatasetName = (value?: string): string => {
-    if (value && /^[A-Za-z_][A-Za-z0-9_]*$/.test(value)) {
-        return value;
-    }
-
-    return DEFAULT_USAGE_ANALYTICS_DATASET_NAME;
+const LOG_FILTER_COLUMNS: Record<UsageLogFilterDimension, string> = {
+    route: "route_id",
+    token: "token_name",
+    channel: "channel_key",
+    model: "requested_model",
+    provider: "provider_type",
+    requestId: "request_id",
+    traceId: "trace_id",
+    clientIp: "client_ip",
+    userAgent: "user_agent",
+    country: "country",
+    region: "region",
+    city: "city",
+    colo: "colo",
+    timezone: "timezone",
+    result: "result",
+    errorCode: "error_code",
+    errorSummary: "error_summary",
 };
 
 const toNumber = (value: unknown): number => {
     if (typeof value === "number" && Number.isFinite(value)) {
         return value;
     }
-
     if (typeof value === "string" && value.length > 0) {
         const parsed = Number(value);
         if (Number.isFinite(parsed)) {
             return parsed;
         }
     }
-
     return 0;
 };
 
@@ -253,505 +116,126 @@ const toText = (value: unknown): string => {
     return typeof value === "string" ? value : "";
 };
 
-const TIMESTAMP_TIMEZONE_PATTERN = /(Z|[+-]\d{2}:\d{2})$/i;
-
-const normalizeAnalyticsTimestamp = (value: unknown): string => {
-    const rawValue = toText(value).trim();
-    if (!rawValue) {
-        return "";
-    }
-
-    const normalizedValue = rawValue.includes("T")
-        ? rawValue
-        : rawValue.replace(" ", "T");
-    const candidate = TIMESTAMP_TIMEZONE_PATTERN.test(normalizedValue)
-        ? normalizedValue
-        : `${normalizedValue}Z`;
-    const date = new Date(candidate);
-
-    return Number.isNaN(date.getTime()) ? rawValue : date.toISOString();
+const getRange = (range?: string): AnalyticsRange => {
+    return range && range in RANGE_MS ? (range as AnalyticsRange) : "24h";
 };
 
-const escapeSqlString = (value: string): string => {
-    return value.replace(/'/g, "''");
+const startOfUtcDayMs = (ms: number): number => {
+    const date = new Date(ms);
+    return Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate());
 };
 
-const getRangeConfig = (range?: string): { range: AnalyticsRange; config: RangeConfig } => {
-    if (range && range in RANGE_CONFIG) {
-        return {
-            range: range as AnalyticsRange,
-            config: RANGE_CONFIG[range as AnalyticsRange],
-        };
-    }
+type Totals = {
+    requests: number;
+    successes: number;
+    failures: number;
+    successRate: number;
+    totalCost: number;
+    totalTokens: number;
+    promptTokens: number;
+    completionTokens: number;
+    cachedTokens: number;
+    avgLatencyMs: number;
+};
 
+const TOTALS_SELECT = `
+    COUNT(*) AS requests,
+    COALESCE(SUM(success), 0) AS successes,
+    COALESCE(SUM(total_cost), 0) AS total_cost,
+    COALESCE(SUM(total_tokens), 0) AS total_tokens,
+    COALESCE(SUM(prompt_tokens), 0) AS prompt_tokens,
+    COALESCE(SUM(completion_tokens), 0) AS completion_tokens,
+    COALESCE(SUM(cached_tokens), 0) AS cached_tokens,
+    COALESCE(AVG(latency_ms), 0) AS avg_latency_ms
+`;
+
+const rowToTotals = (row: Record<string, unknown> | undefined): Totals => {
+    const requests = toNumber(row?.requests);
+    const successes = toNumber(row?.successes);
     return {
-        range: "24h",
-        config: RANGE_CONFIG["24h"],
+        requests,
+        successes,
+        failures: Math.max(0, requests - successes),
+        successRate: requests > 0 ? successes / requests : 0,
+        totalCost: toNumber(row?.total_cost),
+        totalTokens: toNumber(row?.total_tokens),
+        promptTokens: toNumber(row?.prompt_tokens),
+        completionTokens: toNumber(row?.completion_tokens),
+        cachedTokens: toNumber(row?.cached_tokens),
+        avgLatencyMs: toNumber(row?.avg_latency_ms),
     };
 };
 
-const getDatasetName = (c: Context<HonoCustomType>): string => {
-    return sanitizeDatasetName(c.env.USAGE_ANALYTICS_DATASET);
-};
-
-const isTruthyConfigValue = (value: string | undefined): boolean => {
-    return value === "1" || value?.toLowerCase() === "true";
-};
-
-const isFalseyConfigValue = (value: string | undefined): boolean => {
-    return value === "0" || value?.toLowerCase() === "false";
-};
-
-const isAnalyticsQueryDisabled = (c: Context<HonoCustomType>): boolean => {
-    if (isFalseyConfigValue(c.env.DISABLE_ANALYTICS_QUERIES)) {
-        return false;
-    }
-
-    if (isTruthyConfigValue(c.env.DISABLE_ANALYTICS_QUERIES)) {
-        return true;
-    }
-
-    return Boolean(c.env.FRONTEND_DEV_SERVER_URL);
-};
-
-const formatSqlDateTime = (date: Date): string => {
-    return date.toISOString().slice(0, 19).replace("T", " ");
-};
-
-const parseDateTimeInput = (value: string | undefined, fieldKey: string, lang: string): string | undefined => {
-    if (!value) {
-        return undefined;
-    }
-
-    const date = new Date(value);
-    if (Number.isNaN(date.getTime())) {
-        throw new AnalyticsQueryValidationError(
-            t(lang, "analytics.invalidFormat", { field: t(lang, fieldKey) })
-        );
-    }
-
-    return formatSqlDateTime(date);
-};
-
-const buildRangeWhereClause = (config: RangeConfig): string => {
-    return `timestamp >= NOW() - INTERVAL '${config.lookbackValue}' ${config.lookbackUnit}`;
-};
-
-const buildBucketClause = (config: RangeConfig): string => {
-    return `toStartOfInterval(timestamp, INTERVAL '${config.bucketValue}' ${config.bucketUnit})`;
-};
-
-const startOfUtcHour = (date: Date): Date => {
-    return new Date(Date.UTC(
-        date.getUTCFullYear(),
-        date.getUTCMonth(),
-        date.getUTCDate(),
-        date.getUTCHours(),
-        0,
-        0,
-        0
-    ));
-};
-
-const startOfUtcDay = (date: Date): Date => {
-    return new Date(Date.UTC(
-        date.getUTCFullYear(),
-        date.getUTCMonth(),
-        date.getUTCDate(),
-        0,
-        0,
-        0,
-        0
-    ));
-};
-
-const addUtcHours = (date: Date, hours: number): Date => {
-    return new Date(date.getTime() + hours * 60 * 60 * 1000);
-};
-
-const addUtcDays = (date: Date, days: number): Date => {
-    return new Date(date.getTime() + days * 24 * 60 * 60 * 1000);
-};
-
-const buildExplicitTimeWhereClause = (start: Date, endExclusive: Date): string => {
-    return [
-        `timestamp >= toDateTime('${escapeSqlString(formatSqlDateTime(start))}')`,
-        `timestamp < toDateTime('${escapeSqlString(formatSqlDateTime(endExclusive))}')`,
-    ].join(" AND ");
-};
-
-const buildTrendWindow = (range: AnalyticsRange, config: RangeConfig) => {
-    if (range === "24h") {
-        const latestBucket = startOfUtcHour(new Date());
-        const start = addUtcHours(latestBucket, -(config.bucketCount - 1));
-        const endExclusive = addUtcHours(latestBucket, 1);
-
-        return {
-            whereClause: buildExplicitTimeWhereClause(start, endExclusive),
-            bucketTimestamps: Array.from({ length: config.bucketCount }, (_, index) =>
-                Math.floor(addUtcHours(start, index).getTime() / 1000)
-            ),
-        };
-    }
-
-    const latestBucket = startOfUtcDay(new Date());
-    const start = addUtcDays(latestBucket, -(config.bucketCount - 1));
-    const endExclusive = addUtcDays(latestBucket, 1);
-
-    return {
-        whereClause: buildExplicitTimeWhereClause(start, endExclusive),
-        bucketTimestamps: Array.from({ length: config.bucketCount }, (_, index) =>
-            Math.floor(addUtcDays(start, index).getTime() / 1000)
-        ),
-    };
-};
-
-const buildCustomTimeWindow = (
-    requestedStart?: string,
-    requestedEnd?: string,
-    lang: string = "zh-CN"
-): TimeWindow => {
-    const startTime = parseDateTimeInput(requestedStart, "analytics.startTime", lang);
-    const endTime = parseDateTimeInput(requestedEnd, "analytics.endTime", lang);
-
-    if (startTime && endTime && startTime >= endTime) {
-        throw new AnalyticsQueryValidationError(t(lang, "analytics.startBeforeEnd"));
-    }
-
-    const clauses: string[] = [];
-
-    if (startTime) {
-        clauses.push(`timestamp >= toDateTime('${escapeSqlString(startTime)}')`);
-    }
-
-    if (endTime) {
-        clauses.push(`timestamp < toDateTime('${escapeSqlString(endTime)}')`);
-    }
-
-    if (clauses.length === 0) {
-        const { range, config } = getRangeConfig("24h");
-        return {
-            range,
-            whereClause: buildRangeWhereClause(config),
-        };
-    }
-
-    return {
-        startTime,
-        endTime,
-        whereClause: clauses.join(" AND "),
-    };
-};
-
-const runAnalyticsQueryRaw = async <T extends Record<string, unknown>>(
+const queryTotalsSince = async (
     c: Context<HonoCustomType>,
-    query: string
-): Promise<AnalyticsQueryRawResult<T>> => {
-    if (!c.env.CF_API_TOKEN || !c.env.CF_ACCOUNT_ID) {
-        throw new Error("CF analytics query credentials are not configured");
-    }
-
-    const api = `https://api.cloudflare.com/client/v4/accounts/${c.env.CF_ACCOUNT_ID}/analytics_engine/sql`;
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), ANALYTICS_QUERY_TIMEOUT_MS);
-    let response: Response;
-
-    try {
-        response = await fetch(api, {
-            method: "POST",
-            headers: {
-                Accept: "application/json",
-                Authorization: `Bearer ${c.env.CF_API_TOKEN}`,
-                "Content-Type": "text/plain;charset=UTF-8",
-            },
-            body: query,
-            signal: controller.signal,
-        });
-    } catch (error) {
-        if (controller.signal.aborted || (error instanceof Error && error.name === "AbortError")) {
-            throw new AnalyticsQueryTimeoutError(ANALYTICS_QUERY_TIMEOUT_MS);
-        }
-
-        throw error;
-    } finally {
-        clearTimeout(timeout);
-    }
-
-    if (!response.ok) {
-        const errorText = await response.text();
-        throw new AnalyticsQueryUpstreamError(
-            errorText || `Analytics query failed with ${response.status}`,
-            response.status >= 500 ? 502 : response.status
-        );
-    }
-
-    const json = await response.json() as {
-        data?: T[];
-        result?: T[];
-        meta?: Array<{ name?: string; type?: string }>;
-    };
-
-    return {
-        data: json.data || json.result || [],
-        meta: json.meta,
-    };
+    sinceMs: number
+): Promise<Totals> => {
+    const row = await c.env.DB.prepare(
+        `SELECT ${TOTALS_SELECT} FROM request_logs WHERE ts >= ?`
+    ).bind(sinceMs).first<Record<string, unknown>>();
+    return rowToTotals(row ?? undefined);
 };
 
-const runAnalyticsQuery = async <T extends Record<string, unknown>>(
-    c: Context<HonoCustomType>,
-    query: string
-): Promise<T[]> => {
-    const result = await runAnalyticsQueryRaw<T>(c, query);
-    return result.data;
-};
+const EVENT_SELECT = `
+    ts, route_id, token_name, channel_key, provider_type, requested_model,
+    upstream_model, result, stream_mode, error_code, status_family,
+    request_id, trace_id, client_ip, user_agent, country, region, city,
+    colo, timezone, error_summary, prompt_tokens, completion_tokens,
+    cached_tokens, total_tokens, total_cost, cache_cost, latency_ms,
+    retry_count, upstream_status
+`;
 
-const getDatasetColumnSupport = async (
-    c: Context<HonoCustomType>,
-    dataset: string,
-    whereClause?: string
-): Promise<DatasetColumnSupport> => {
-    const cacheKey = `${c.env.CF_ACCOUNT_ID || "unknown"}:${dataset}:${whereClause || "__all__"}`;
-    const cached = DATASET_COLUMN_SUPPORT_CACHE.get(cacheKey);
-    if (cached && cached.expiresAt > Date.now()) {
-        return cached.promise;
-    }
-
-    const pending = (async () => {
-        const availableColumns = new Set<string>();
-
-        const result = await runAnalyticsQueryRaw<Record<string, unknown>>(c, `
-SELECT
-    *
-FROM ${dataset}
-${whereClause ? `WHERE ${whereClause}` : ""}
-LIMIT 1
-        `.trim());
-
-        result.meta?.forEach((column) => {
-            if (column.name) {
-                availableColumns.add(column.name);
-            }
-        });
-
-        result.data.forEach((row) => {
-            Object.keys(row).forEach((columnName) => availableColumns.add(columnName));
-        });
-
-        return { availableColumns };
-    })();
-
-    DATASET_COLUMN_SUPPORT_CACHE.set(cacheKey, {
-        expiresAt: Date.now() + DATASET_COLUMN_SUPPORT_CACHE_TTL_MS,
-        promise: pending,
-    });
-
-    try {
-        return await pending;
-    } catch (error) {
-        DATASET_COLUMN_SUPPORT_CACHE.delete(cacheKey);
-        throw error;
-    }
-};
-
-const isColumnAvailable = (support: DatasetColumnSupport, columnName: string): boolean => {
-    return support.availableColumns.has(columnName);
-};
-
-const buildBlobSelect = (
-    support: DatasetColumnSupport,
-    columnName: string,
-    alias: string
-): string => {
-    return isColumnAvailable(support, columnName)
-        ? `${columnName} AS ${alias}`
-        : `'' AS ${alias}`;
-};
-
-const buildDoubleSelect = (
-    support: DatasetColumnSupport,
-    columnName: string,
-    alias: string
-): string => {
-    return isColumnAvailable(support, columnName)
-        ? `${columnName} AS ${alias}`
-        : `0 AS ${alias}`;
-};
-
-const buildNormalizedCostExpression = (
-    support: DatasetColumnSupport,
-    costField: string
-): string => {
-    if (!isColumnAvailable(support, costField)) {
-        return "0";
-    }
-
-    if (!isColumnAvailable(support, DOUBLE_FIELDS.billingScale)) {
-        return `${costField} * ${LEGACY_TO_RAW_FACTOR}`;
-    }
-
-    return `if(${DOUBLE_FIELDS.billingScale} > 0, ${costField} * (${BILLING_RAW_SCALE} / ${DOUBLE_FIELDS.billingScale}), ${costField} * ${LEGACY_TO_RAW_FACTOR})`;
-};
-
-const hasAnyLegacyLogSchema = (support: DatasetColumnSupport): boolean => {
-    return LEGACY_BLOB_COLUMNS.some((columnName) => isColumnAvailable(support, columnName));
-};
-
-const hasExtendedLogSchema = (support: DatasetColumnSupport): boolean => {
-    return EXTENDED_LOG_COLUMNS.every((columnName) => isColumnAvailable(support, columnName));
-};
-
-const getUsageLogCompatibilityWarning = (support: DatasetColumnSupport, lang: string): string | undefined => {
-    if (!hasAnyLegacyLogSchema(support)) {
-        return t(lang, "analytics.schemaV1Warning");
-    }
-
-    if (!hasExtendedLogSchema(support)) {
-        return t(lang, "analytics.schemaV2Warning");
-    }
-
-    return undefined;
-};
-
-const buildUsageLogBaseResponse = (
-    timeWindow: TimeWindow,
-    dimension: UsageLogFilterDimension,
-    keyword: string,
-    result: "all" | "success" | "failure",
-    compatibilityWarning?: string
-) => ({
-    sampled: true,
-    dimension,
-    keyword,
-    result,
-    startTime: timeWindow.startTime || "",
-    endTime: timeWindow.endTime || "",
-    compatibilityWarning,
-});
-
-const isUsageLogFilterSupported = (
-    support: DatasetColumnSupport,
-    dimension: UsageLogFilterDimension
-): boolean => {
-    return isColumnAvailable(support, LOG_FILTER_FIELDS[dimension]);
-};
-
-const buildUsageLogEmptyResponse = (
-    timeWindow: TimeWindow,
-    dimension: UsageLogFilterDimension,
-    keyword: string,
-    result: "all" | "success" | "failure",
-    compatibilityWarning: string | undefined
-) => ({
-    ...buildUsageLogBaseResponse(
-        timeWindow,
-        dimension,
-        keyword,
-        result,
-        compatibilityWarning
-    ),
-    page: 1,
-    pageSize: USAGE_LOG_PAGE_SIZE,
-    total: 0,
-    totalPages: 0,
-    count: 0,
-    hasPrevPage: false,
-    hasNextPage: false,
-    items: [],
-});
-
-const buildEmptyOverviewResponse = (range: AnalyticsRange) => ({
-    range,
-    totals: {
-        requests: 0,
-        successes: 0,
-        failures: 0,
-        successRate: 0,
-        totalCost: 0,
-        totalTokens: 0,
-        promptTokens: 0,
-        completionTokens: 0,
-        avgLatencyMs: 0,
-    },
-});
-
-const buildEmptyTrendResponse = (
-    range: AnalyticsRange,
-    config: RangeConfig
-) => {
-    const trendWindow = buildTrendWindow(range, config);
-
-    return {
-        range,
-        bucket: config.bucketLabel,
-        points: trendWindow.bucketTimestamps.map((bucketTimestamp) => ({
-            timestamp: new Date(bucketTimestamp * 1000).toISOString(),
-            requests: 0,
-            successes: 0,
-            failures: 0,
-            successRate: 0,
-            totalCost: 0,
-        })),
-    };
-};
-
-const buildEmptyBreakdownResponse = (
-    range: AnalyticsRange,
-    dimension: AnalyticsBreakdownDimension
-) => ({
-    range,
-    dimension,
-    items: [],
-});
-
-const buildEmptyEventsResponse = (range: AnalyticsRange) => ({
-    range,
-    sampled: true,
-    compatibilityWarning: undefined,
-    items: [],
+const rowToEvent = (row: Record<string, unknown>) => ({
+    timestamp: new Date(toNumber(row.ts)).toISOString(),
+    routeId: toText(row.route_id),
+    tokenName: toText(row.token_name),
+    channelKey: toText(row.channel_key),
+    providerType: toText(row.provider_type),
+    requestedModel: toText(row.requested_model),
+    upstreamModel: toText(row.upstream_model),
+    result: toText(row.result),
+    streamMode: toText(row.stream_mode),
+    errorCode: toText(row.error_code),
+    statusFamily: toText(row.status_family),
+    requestId: toText(row.request_id),
+    traceId: toText(row.trace_id),
+    clientIp: toText(row.client_ip),
+    userAgent: toText(row.user_agent),
+    country: toText(row.country),
+    region: toText(row.region),
+    city: toText(row.city),
+    colo: toText(row.colo),
+    timezone: toText(row.timezone),
+    errorSummary: toText(row.error_summary),
+    promptTokens: toNumber(row.prompt_tokens),
+    completionTokens: toNumber(row.completion_tokens),
+    cachedTokens: toNumber(row.cached_tokens),
+    totalTokens: toNumber(row.total_tokens),
+    totalCost: toNumber(row.total_cost),
+    cacheCost: toNumber(row.cache_cost),
+    latencyMs: toNumber(row.latency_ms),
+    retryCount: toNumber(row.retry_count),
+    upstreamStatus: toNumber(row.upstream_status),
 });
 
 export const queryUsageOverview = async (
     c: Context<HonoCustomType>,
     requestedRange?: string
 ) => {
-    const { range, config } = getRangeConfig(requestedRange);
-    if (isAnalyticsQueryDisabled(c)) {
-        return buildEmptyOverviewResponse(range);
-    }
-
-    const dataset = getDatasetName(c);
-    const columnSupport = await getDatasetColumnSupport(c, dataset, buildRangeWhereClause(config));
-    const normalizedTotalCostExpression = buildNormalizedCostExpression(columnSupport, DOUBLE_FIELDS.totalCost);
-    const rows = await runAnalyticsQuery<Record<string, unknown>>(c, `
-SELECT
-    sum(_sample_interval) AS requests,
-    sum(${DOUBLE_FIELDS.successFlag} * _sample_interval) AS successes,
-    sum(${normalizedTotalCostExpression} * _sample_interval) AS total_cost,
-    sum(${DOUBLE_FIELDS.totalTokens} * _sample_interval) AS total_tokens,
-    sum(${DOUBLE_FIELDS.promptTokens} * _sample_interval) AS prompt_tokens,
-    sum(${DOUBLE_FIELDS.completionTokens} * _sample_interval) AS completion_tokens,
-    sum(${DOUBLE_FIELDS.latencyMs} * _sample_interval) / sum(_sample_interval) AS avg_latency_ms
-FROM ${dataset}
-WHERE ${buildRangeWhereClause(config)}
-    `.trim());
-
-    const row = rows[0] || {};
-    const requests = toNumber(row.requests);
-    const successes = toNumber(row.successes);
-
+    const range = getRange(requestedRange);
+    await ensureRequestLogsTable(c);
+    const now = Date.now();
+    const [totals, today, last7Days, last30Days] = await Promise.all([
+        queryTotalsSince(c, now - RANGE_MS[range]),
+        queryTotalsSince(c, startOfUtcDayMs(now)),
+        queryTotalsSince(c, now - 7 * DAY_MS),
+        queryTotalsSince(c, now - 30 * DAY_MS),
+    ]);
     return {
         range,
-        totals: {
-            requests,
-            successes,
-            failures: Math.max(0, requests - successes),
-            successRate: requests > 0 ? successes / requests : 0,
-            totalCost: toNumber(row.total_cost),
-            totalTokens: toNumber(row.total_tokens),
-            promptTokens: toNumber(row.prompt_tokens),
-            completionTokens: toNumber(row.completion_tokens),
-            avgLatencyMs: toNumber(row.avg_latency_ms),
-        },
+        source: "d1",
+        totals,
+        windows: { today, last7Days, last30Days },
     };
 };
 
@@ -759,47 +243,49 @@ export const queryUsageTrend = async (
     c: Context<HonoCustomType>,
     requestedRange?: string
 ) => {
-    const { range, config } = getRangeConfig(requestedRange);
-    if (isAnalyticsQueryDisabled(c)) {
-        return buildEmptyTrendResponse(range, config);
+    const range = getRange(requestedRange);
+    await ensureRequestLogsTable(c);
+    const hourly = range === "24h";
+    const bucketMs = hourly ? 60 * 60 * 1000 : DAY_MS;
+    const bucketCount = hourly ? 24 : RANGE_MS[range] / DAY_MS;
+    const latestBucket = Math.floor(Date.now() / bucketMs) * bucketMs;
+    const start = latestBucket - (bucketCount - 1) * bucketMs;
+    const endExclusive = latestBucket + bucketMs;
+
+    const { results } = await c.env.DB.prepare(
+        `SELECT
+            CAST(ts / ? AS INTEGER) * ? AS bucket_ts,
+            COUNT(*) AS requests,
+            COALESCE(SUM(success), 0) AS successes,
+            COALESCE(SUM(total_cost), 0) AS total_cost,
+            COALESCE(SUM(total_tokens), 0) AS total_tokens
+         FROM request_logs
+         WHERE ts >= ? AND ts < ?
+         GROUP BY bucket_ts
+         ORDER BY bucket_ts ASC`
+    ).bind(bucketMs, bucketMs, start, endExclusive).all<Record<string, unknown>>();
+
+    const byBucket = new Map<number, Record<string, unknown>>();
+    for (const row of results ?? []) {
+        byBucket.set(toNumber(row.bucket_ts), row);
     }
-
-    const dataset = getDatasetName(c);
-    const trendWindow = buildTrendWindow(range, config);
-    const columnSupport = await getDatasetColumnSupport(c, dataset, trendWindow.whereClause);
-    const normalizedTotalCostExpression = buildNormalizedCostExpression(columnSupport, DOUBLE_FIELDS.totalCost);
-    const rows = await runAnalyticsQuery<Record<string, unknown>>(c, `
-SELECT
-    toUnixTimestamp(${buildBucketClause(config)}) AS bucket_ts,
-    sum(_sample_interval) AS requests,
-    sum(${DOUBLE_FIELDS.successFlag} * _sample_interval) AS successes,
-    sum(${normalizedTotalCostExpression} * _sample_interval) AS total_cost
-FROM ${dataset}
-WHERE ${trendWindow.whereClause}
-GROUP BY bucket_ts
-ORDER BY bucket_ts ASC
-    `.trim());
-
-    const rowsByBucket = new Map<number, Record<string, unknown>>();
-    rows.forEach((row) => {
-        rowsByBucket.set(toNumber(row.bucket_ts), row);
-    });
 
     return {
         range,
-        bucket: config.bucketLabel,
-        points: trendWindow.bucketTimestamps.map((bucketTimestamp) => {
-            const row = rowsByBucket.get(bucketTimestamp) || {};
-            const requests = toNumber(row.requests);
-            const successes = toNumber(row.successes);
-
+        bucket: hourly ? "1h" : "1d",
+        points: Array.from({ length: bucketCount }, (_, index) => {
+            const bucketTs = start + index * bucketMs;
+            const row = byBucket.get(bucketTs);
+            const requests = toNumber(row?.requests);
+            const successes = toNumber(row?.successes);
             return {
-                timestamp: new Date(bucketTimestamp * 1000).toISOString(),
+                timestamp: new Date(bucketTs).toISOString(),
                 requests,
                 successes,
                 failures: Math.max(0, requests - successes),
                 successRate: requests > 0 ? successes / requests : 0,
-                totalCost: toNumber(row.total_cost),
+                totalCost: toNumber(row?.total_cost),
+                totalTokens: toNumber(row?.total_tokens),
             };
         }),
     };
@@ -810,56 +296,28 @@ export const queryUsageBreakdown = async (
     requestedRange?: string,
     requestedDimension?: string
 ) => {
-    const { range, config } = getRangeConfig(requestedRange);
-    const dimension = (requestedDimension && requestedDimension in BREAKDOWN_FIELDS
+    const range = getRange(requestedRange);
+    const dimension = (requestedDimension && requestedDimension in BREAKDOWN_COLUMNS
         ? requestedDimension
         : "token") as AnalyticsBreakdownDimension;
-    if (isAnalyticsQueryDisabled(c)) {
-        return buildEmptyBreakdownResponse(range, dimension);
-    }
-
-    const dataset = getDatasetName(c);
-    const dimensionField = BREAKDOWN_FIELDS[dimension];
-    const columnSupport = await getDatasetColumnSupport(c, dataset, buildRangeWhereClause(config));
-    const normalizedTotalCostExpression = buildNormalizedCostExpression(columnSupport, DOUBLE_FIELDS.totalCost);
-    const rows = await runAnalyticsQuery<Record<string, unknown>>(c, `
-SELECT
-    ${dimensionField} AS label,
-    sum(_sample_interval) AS requests,
-    sum(${DOUBLE_FIELDS.successFlag} * _sample_interval) AS successes,
-    sum(${normalizedTotalCostExpression} * _sample_interval) AS total_cost,
-    sum(${DOUBLE_FIELDS.totalTokens} * _sample_interval) AS total_tokens,
-    sum(${DOUBLE_FIELDS.promptTokens} * _sample_interval) AS prompt_tokens,
-    sum(${DOUBLE_FIELDS.completionTokens} * _sample_interval) AS completion_tokens,
-    sum(${DOUBLE_FIELDS.latencyMs} * _sample_interval) / sum(_sample_interval) AS avg_latency_ms
-FROM ${dataset}
-WHERE ${buildRangeWhereClause(config)}
-    AND ${dimensionField} != ''
-GROUP BY label
-ORDER BY requests DESC, total_cost DESC
-LIMIT 12
-    `.trim());
+    await ensureRequestLogsTable(c);
+    const column = BREAKDOWN_COLUMNS[dimension];
+    const { results } = await c.env.DB.prepare(
+        `SELECT ${column} AS label, ${TOTALS_SELECT}
+         FROM request_logs
+         WHERE ts >= ? AND ${column} != ''
+         GROUP BY label
+         ORDER BY requests DESC, total_cost DESC
+         LIMIT 12`
+    ).bind(Date.now() - RANGE_MS[range]).all<Record<string, unknown>>();
 
     return {
         range,
         dimension,
-        items: rows.map((row) => {
-            const requests = toNumber(row.requests);
-            const successes = toNumber(row.successes);
-
-            return {
-                label: toText(row.label),
-                requests,
-                successes,
-                failures: Math.max(0, requests - successes),
-                successRate: requests > 0 ? successes / requests : 0,
-                totalCost: toNumber(row.total_cost),
-                totalTokens: toNumber(row.total_tokens),
-                promptTokens: toNumber(row.prompt_tokens),
-                completionTokens: toNumber(row.completion_tokens),
-                avgLatencyMs: toNumber(row.avg_latency_ms),
-            };
-        }),
+        items: (results ?? []).map((row) => ({
+            label: toText(row.label),
+            ...rowToTotals(row),
+        })),
     };
 };
 
@@ -868,308 +326,119 @@ export const queryUsageEvents = async (
     requestedRange?: string,
     requestedLimit?: string
 ) => {
-    const { range, config } = getRangeConfig(requestedRange);
-    if (isAnalyticsQueryDisabled(c)) {
-        return buildEmptyEventsResponse(range);
-    }
-
-    const dataset = getDatasetName(c);
-    const lang = c.get('lang') || 'zh-CN';
+    const range = getRange(requestedRange);
+    await ensureRequestLogsTable(c);
     const limit = Math.min(Math.max(Number(requestedLimit || 40) || 40, 1), 100);
-    const countRows = await runAnalyticsQuery<Record<string, unknown>>(c, `
-SELECT
-    count() AS total
-FROM ${dataset}
-WHERE ${buildRangeWhereClause(config)}
-    `.trim());
-    const total = toNumber(countRows[0]?.total);
-
-    if (total === 0) {
-        return {
-            range,
-            sampled: true,
-            compatibilityWarning: undefined,
-            items: [],
-        };
-    }
-
-    const columnSupport = await getDatasetColumnSupport(c, dataset, buildRangeWhereClause(config));
-    const compatibilityWarning = getUsageLogCompatibilityWarning(columnSupport, lang);
-    const normalizedTotalCostExpression = buildNormalizedCostExpression(columnSupport, DOUBLE_FIELDS.totalCost);
-    const normalizedCacheCostExpression = buildNormalizedCostExpression(columnSupport, DOUBLE_FIELDS.cacheCost);
-    const rows = await runAnalyticsQuery<Record<string, unknown>>(c, `
-SELECT
-    timestamp,
-    ${buildBlobSelect(columnSupport, BLOB_FIELDS.routeId, "route_id")},
-    ${buildBlobSelect(columnSupport, BLOB_FIELDS.tokenName, "token_name")},
-    ${buildBlobSelect(columnSupport, BLOB_FIELDS.channelKey, "channel_key")},
-    ${buildBlobSelect(columnSupport, BLOB_FIELDS.providerType, "provider_type")},
-    ${buildBlobSelect(columnSupport, BLOB_FIELDS.requestedModel, "requested_model")},
-    ${buildBlobSelect(columnSupport, BLOB_FIELDS.upstreamModel, "upstream_model")},
-    ${buildBlobSelect(columnSupport, BLOB_FIELDS.result, "result")},
-    ${buildBlobSelect(columnSupport, BLOB_FIELDS.streamMode, "stream_mode")},
-    ${buildBlobSelect(columnSupport, BLOB_FIELDS.errorCode, "error_code")},
-    ${buildBlobSelect(columnSupport, BLOB_FIELDS.statusFamily, "status_family")},
-    ${buildBlobSelect(columnSupport, BLOB_FIELDS.requestId, "request_id")},
-    ${buildBlobSelect(columnSupport, BLOB_FIELDS.traceId, "trace_id")},
-    ${buildBlobSelect(columnSupport, BLOB_FIELDS.clientIp, "client_ip")},
-    ${buildBlobSelect(columnSupport, BLOB_FIELDS.userAgent, "user_agent")},
-    ${buildBlobSelect(columnSupport, BLOB_FIELDS.country, "country")},
-    ${buildBlobSelect(columnSupport, BLOB_FIELDS.region, "region")},
-    ${buildBlobSelect(columnSupport, BLOB_FIELDS.city, "city")},
-    ${buildBlobSelect(columnSupport, BLOB_FIELDS.colo, "colo")},
-    ${buildBlobSelect(columnSupport, BLOB_FIELDS.timezone, "timezone")},
-    ${buildBlobSelect(columnSupport, BLOB_FIELDS.errorSummary, "error_summary")},
-    ${buildDoubleSelect(columnSupport, DOUBLE_FIELDS.promptTokens, "prompt_tokens")},
-    ${buildDoubleSelect(columnSupport, DOUBLE_FIELDS.completionTokens, "completion_tokens")},
-    ${buildDoubleSelect(columnSupport, DOUBLE_FIELDS.cachedTokens, "cached_tokens")},
-    ${buildDoubleSelect(columnSupport, DOUBLE_FIELDS.totalTokens, "total_tokens")},
-    ${normalizedTotalCostExpression} AS total_cost,
-    ${normalizedCacheCostExpression} AS cache_cost,
-    ${buildDoubleSelect(columnSupport, DOUBLE_FIELDS.latencyMs, "latency_ms")},
-    ${buildDoubleSelect(columnSupport, DOUBLE_FIELDS.retryCount, "retry_count")},
-    ${buildDoubleSelect(columnSupport, DOUBLE_FIELDS.upstreamStatus, "upstream_status")}
-FROM ${dataset}
-WHERE ${buildRangeWhereClause(config)}
-ORDER BY timestamp DESC
-LIMIT ${limit}
-    `.trim());
+    const { results } = await c.env.DB.prepare(
+        `SELECT ${EVENT_SELECT} FROM request_logs
+         WHERE ts >= ?
+         ORDER BY ts DESC, id DESC
+         LIMIT ?`
+    ).bind(Date.now() - RANGE_MS[range], limit).all<Record<string, unknown>>();
 
     return {
         range,
-        sampled: true,
-        compatibilityWarning,
-        items: rows.map((row) => ({
-            timestamp: normalizeAnalyticsTimestamp(row.timestamp),
-            routeId: toText(row.route_id),
-            tokenName: toText(row.token_name),
-            channelKey: toText(row.channel_key),
-            providerType: toText(row.provider_type),
-            requestedModel: toText(row.requested_model),
-            upstreamModel: toText(row.upstream_model),
-            result: toText(row.result),
-            streamMode: toText(row.stream_mode),
-            errorCode: toText(row.error_code),
-            statusFamily: toText(row.status_family),
-            requestId: toText(row.request_id),
-            traceId: toText(row.trace_id),
-            clientIp: toText(row.client_ip),
-            userAgent: toText(row.user_agent),
-            country: toText(row.country),
-            region: toText(row.region),
-            city: toText(row.city),
-            colo: toText(row.colo),
-            timezone: toText(row.timezone),
-            errorSummary: toText(row.error_summary),
-            promptTokens: toNumber(row.prompt_tokens),
-            completionTokens: toNumber(row.completion_tokens),
-            cachedTokens: toNumber(row.cached_tokens),
-            totalTokens: toNumber(row.total_tokens),
-            totalCost: toNumber(row.total_cost),
-            cacheCost: toNumber(row.cache_cost),
-            latencyMs: toNumber(row.latency_ms),
-            retryCount: toNumber(row.retry_count),
-            upstreamStatus: toNumber(row.upstream_status),
-        })),
+        sampled: false,
+        compatibilityWarning: undefined,
+        items: (results ?? []).map(rowToEvent),
     };
+};
+
+const parseDateMs = (
+    value: string | undefined,
+    fieldKey: string,
+    lang: string
+): number | undefined => {
+    if (!value) {
+        return undefined;
+    }
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) {
+        throw new AnalyticsQueryValidationError(
+            t(lang, "analytics.invalidFormat", { field: t(lang, fieldKey) })
+        );
+    }
+    return date.getTime();
+};
+
+const escapeLike = (value: string): string => {
+    return value.replace(/\\/g, "\\\\").replace(/%/g, "\\%").replace(/_/g, "\\_");
 };
 
 export const queryUsageLogRecords = async (
     c: Context<HonoCustomType>,
     params: UsageLogQueryParams
 ) => {
-    const lang = c.get('lang') || 'zh-CN';
-    const timeWindow = buildCustomTimeWindow(params.start, params.end, lang);
+    const lang = c.get("lang") || "zh-CN";
+    await ensureRequestLogsTable(c);
+    const startMs = parseDateMs(params.start, "analytics.startTime", lang);
+    const endMs = parseDateMs(params.end, "analytics.endTime", lang);
+    if (startMs !== undefined && endMs !== undefined && startMs >= endMs) {
+        throw new AnalyticsQueryValidationError(t(lang, "analytics.startBeforeEnd"));
+    }
     const requestedPage = Math.min(Math.max(Number(params.page || 1) || 1, 1), 1000);
-    const dimension = (params.dimension && params.dimension in LOG_FILTER_FIELDS
+    const dimension = (params.dimension && params.dimension in LOG_FILTER_COLUMNS
         ? params.dimension
         : "token") as UsageLogFilterDimension;
-    const keyword = params.keyword?.trim();
-    const result = params.result === "success" || params.result === "failure" ? params.result : "all";
-    if (isAnalyticsQueryDisabled(c)) {
-        return buildUsageLogEmptyResponse(
-            timeWindow,
-            dimension,
-            keyword || "",
-            result,
-            undefined
-        );
+    const keyword = params.keyword?.trim() || "";
+    const result = params.result === "success" || params.result === "failure"
+        ? params.result
+        : "all";
+
+    const clauses: string[] = [];
+    const binds: Array<string | number> = [];
+    if (startMs !== undefined) {
+        clauses.push("ts >= ?");
+        binds.push(startMs);
+    } else if (endMs === undefined) {
+        clauses.push("ts >= ?");
+        binds.push(Date.now() - DAY_MS);
     }
-
-    const dataset = getDatasetName(c);
-    const baseCountRows = await runAnalyticsQuery<Record<string, unknown>>(c, `
-SELECT
-    count() AS total
-FROM ${dataset}
-WHERE ${timeWindow.whereClause}
-    `.trim());
-    const baseTotal = toNumber(baseCountRows[0]?.total);
-
-    if (baseTotal === 0) {
-        return buildUsageLogEmptyResponse(
-            timeWindow,
-            dimension,
-            keyword || "",
-            result,
-            undefined
-        );
+    if (endMs !== undefined) {
+        clauses.push("ts < ?");
+        binds.push(endMs);
     }
-
-    const columnSupport = await getDatasetColumnSupport(c, dataset, timeWindow.whereClause);
-    const compatibilityWarning = getUsageLogCompatibilityWarning(columnSupport, lang);
-
-    if (!hasAnyLegacyLogSchema(columnSupport)) {
-        return buildUsageLogEmptyResponse(
-            timeWindow,
-            dimension,
-            keyword || "",
-            result,
-            compatibilityWarning
-        );
-    }
-
-    if (keyword && !isUsageLogFilterSupported(columnSupport, dimension)) {
-        return buildUsageLogEmptyResponse(
-            timeWindow,
-            dimension,
-            keyword,
-            result,
-            compatibilityWarning
-        );
-    }
-
-    if (result !== "all" && !isUsageLogFilterSupported(columnSupport, "result")) {
-        return buildUsageLogEmptyResponse(
-            timeWindow,
-            dimension,
-            keyword || "",
-            result,
-            compatibilityWarning
-        );
-    }
-
-    const clauses = [timeWindow.whereClause];
-
     if (keyword) {
-        clauses.push(`${LOG_FILTER_FIELDS[dimension]} ILIKE '%${escapeSqlString(keyword)}%'`);
+        clauses.push(`${LOG_FILTER_COLUMNS[dimension]} LIKE ? ESCAPE '\\'`);
+        binds.push(`%${escapeLike(keyword)}%`);
     }
-
-    if (result === "success" || result === "failure") {
-        clauses.push(`${BLOB_FIELDS.result} = '${result}'`);
+    if (result !== "all") {
+        clauses.push("result = ?");
+        binds.push(result);
     }
+    const whereClause = clauses.length > 0 ? `WHERE ${clauses.join(" AND ")}` : "";
 
-    const whereClause = clauses.join("\n    AND ");
-    const countRows = await runAnalyticsQuery<Record<string, unknown>>(c, `
-SELECT
-    count() AS total
-FROM ${dataset}
-WHERE ${whereClause}
-    `.trim());
-    const total = toNumber(countRows[0]?.total);
+    const countRow = await c.env.DB.prepare(
+        `SELECT COUNT(*) AS total FROM request_logs ${whereClause}`
+    ).bind(...binds).first<Record<string, unknown>>();
+    const total = toNumber(countRow?.total);
     const totalPages = total > 0 ? Math.ceil(total / USAGE_LOG_PAGE_SIZE) : 0;
     const page = totalPages > 0 ? Math.min(requestedPage, totalPages) : 1;
     const offset = (page - 1) * USAGE_LOG_PAGE_SIZE;
 
-    if (total === 0) {
-        return {
-            ...buildUsageLogEmptyResponse(
-                timeWindow,
-                dimension,
-                keyword || "",
-                result,
-                compatibilityWarning
-            ),
-            page,
-        };
-    }
-
-    const normalizedTotalCostExpression = buildNormalizedCostExpression(columnSupport, DOUBLE_FIELDS.totalCost);
-    const normalizedCacheCostExpression = buildNormalizedCostExpression(columnSupport, DOUBLE_FIELDS.cacheCost);
-    const rows = await runAnalyticsQuery<Record<string, unknown>>(c, `
-SELECT
-    timestamp,
-    ${buildBlobSelect(columnSupport, BLOB_FIELDS.routeId, "route_id")},
-    ${buildBlobSelect(columnSupport, BLOB_FIELDS.tokenName, "token_name")},
-    ${buildBlobSelect(columnSupport, BLOB_FIELDS.channelKey, "channel_key")},
-    ${buildBlobSelect(columnSupport, BLOB_FIELDS.providerType, "provider_type")},
-    ${buildBlobSelect(columnSupport, BLOB_FIELDS.requestedModel, "requested_model")},
-    ${buildBlobSelect(columnSupport, BLOB_FIELDS.upstreamModel, "upstream_model")},
-    ${buildBlobSelect(columnSupport, BLOB_FIELDS.result, "result")},
-    ${buildBlobSelect(columnSupport, BLOB_FIELDS.streamMode, "stream_mode")},
-    ${buildBlobSelect(columnSupport, BLOB_FIELDS.errorCode, "error_code")},
-    ${buildBlobSelect(columnSupport, BLOB_FIELDS.statusFamily, "status_family")},
-    ${buildBlobSelect(columnSupport, BLOB_FIELDS.requestId, "request_id")},
-    ${buildBlobSelect(columnSupport, BLOB_FIELDS.traceId, "trace_id")},
-    ${buildBlobSelect(columnSupport, BLOB_FIELDS.clientIp, "client_ip")},
-    ${buildBlobSelect(columnSupport, BLOB_FIELDS.userAgent, "user_agent")},
-    ${buildBlobSelect(columnSupport, BLOB_FIELDS.country, "country")},
-    ${buildBlobSelect(columnSupport, BLOB_FIELDS.region, "region")},
-    ${buildBlobSelect(columnSupport, BLOB_FIELDS.city, "city")},
-    ${buildBlobSelect(columnSupport, BLOB_FIELDS.colo, "colo")},
-    ${buildBlobSelect(columnSupport, BLOB_FIELDS.timezone, "timezone")},
-    ${buildBlobSelect(columnSupport, BLOB_FIELDS.errorSummary, "error_summary")},
-    ${buildDoubleSelect(columnSupport, DOUBLE_FIELDS.promptTokens, "prompt_tokens")},
-    ${buildDoubleSelect(columnSupport, DOUBLE_FIELDS.completionTokens, "completion_tokens")},
-    ${buildDoubleSelect(columnSupport, DOUBLE_FIELDS.cachedTokens, "cached_tokens")},
-    ${buildDoubleSelect(columnSupport, DOUBLE_FIELDS.totalTokens, "total_tokens")},
-    ${normalizedTotalCostExpression} AS total_cost,
-    ${normalizedCacheCostExpression} AS cache_cost,
-    ${buildDoubleSelect(columnSupport, DOUBLE_FIELDS.latencyMs, "latency_ms")},
-    ${buildDoubleSelect(columnSupport, DOUBLE_FIELDS.retryCount, "retry_count")},
-    ${buildDoubleSelect(columnSupport, DOUBLE_FIELDS.upstreamStatus, "upstream_status")}
-FROM ${dataset}
-WHERE ${whereClause}
-ORDER BY timestamp DESC, route_id DESC, channel_key DESC, requested_model DESC
-LIMIT ${USAGE_LOG_PAGE_SIZE}
-OFFSET ${offset}
-    `.trim());
+    const { results } = total > 0
+        ? await c.env.DB.prepare(
+            `SELECT ${EVENT_SELECT} FROM request_logs ${whereClause}
+             ORDER BY ts DESC, id DESC
+             LIMIT ? OFFSET ?`
+        ).bind(...binds, USAGE_LOG_PAGE_SIZE, offset).all<Record<string, unknown>>()
+        : { results: [] as Array<Record<string, unknown>> };
 
     return {
-        ...buildUsageLogBaseResponse(
-            timeWindow,
-            dimension,
-            keyword || "",
-            result,
-            compatibilityWarning
-        ),
+        sampled: false,
+        dimension,
+        keyword,
+        result,
+        startTime: startMs !== undefined ? new Date(startMs).toISOString() : "",
+        endTime: endMs !== undefined ? new Date(endMs).toISOString() : "",
+        compatibilityWarning: undefined,
         page,
         pageSize: USAGE_LOG_PAGE_SIZE,
         total,
         totalPages,
-        count: rows.length,
+        count: (results ?? []).length,
         hasPrevPage: totalPages > 0 && page > 1,
         hasNextPage: totalPages > 0 && page < totalPages,
-        items: rows.map((row) => ({
-            timestamp: normalizeAnalyticsTimestamp(row.timestamp),
-            routeId: toText(row.route_id),
-            tokenName: toText(row.token_name),
-            channelKey: toText(row.channel_key),
-            providerType: toText(row.provider_type),
-            requestedModel: toText(row.requested_model),
-            upstreamModel: toText(row.upstream_model),
-            result: toText(row.result),
-            streamMode: toText(row.stream_mode),
-            errorCode: toText(row.error_code),
-            statusFamily: toText(row.status_family),
-            requestId: toText(row.request_id),
-            traceId: toText(row.trace_id),
-            clientIp: toText(row.client_ip),
-            userAgent: toText(row.user_agent),
-            country: toText(row.country),
-            region: toText(row.region),
-            city: toText(row.city),
-            colo: toText(row.colo),
-            timezone: toText(row.timezone),
-            errorSummary: toText(row.error_summary),
-            promptTokens: toNumber(row.prompt_tokens),
-            completionTokens: toNumber(row.completion_tokens),
-            cachedTokens: toNumber(row.cached_tokens),
-            totalTokens: toNumber(row.total_tokens),
-            totalCost: toNumber(row.total_cost),
-            cacheCost: toNumber(row.cache_cost),
-            latencyMs: toNumber(row.latency_ms),
-            retryCount: toNumber(row.retry_count),
-            upstreamStatus: toNumber(row.upstream_status),
-        })),
+        items: (results ?? []).map(rowToEvent),
     };
 };

@@ -3,6 +3,161 @@ import { BILLING_RAW_SCALE } from "../billing";
 
 export const DEFAULT_USAGE_ANALYTICS_DATASET_NAME = "usage_events_by_token";
 
+/**
+ * D1 request log (2026-12-12): Analytics Engine is not enabled on this
+ * account (no paid plan), so usage events are persisted in D1 and the
+ * dashboard aggregates from here. Additive schema only.
+ */
+export const REQUEST_LOGS_SCHEMA = `
+CREATE TABLE IF NOT EXISTS request_logs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    ts INTEGER NOT NULL,
+    route_id TEXT NOT NULL DEFAULT '',
+    token_hash TEXT NOT NULL DEFAULT '',
+    token_name TEXT NOT NULL DEFAULT '',
+    channel_key TEXT NOT NULL DEFAULT '',
+    provider_type TEXT NOT NULL DEFAULT '',
+    requested_model TEXT NOT NULL DEFAULT '',
+    upstream_model TEXT NOT NULL DEFAULT '',
+    result TEXT NOT NULL DEFAULT '',
+    stream_mode TEXT NOT NULL DEFAULT '',
+    error_code TEXT NOT NULL DEFAULT '',
+    status_family TEXT NOT NULL DEFAULT '',
+    request_id TEXT NOT NULL DEFAULT '',
+    trace_id TEXT NOT NULL DEFAULT '',
+    client_ip TEXT NOT NULL DEFAULT '',
+    user_agent TEXT NOT NULL DEFAULT '',
+    country TEXT NOT NULL DEFAULT '',
+    region TEXT NOT NULL DEFAULT '',
+    city TEXT NOT NULL DEFAULT '',
+    colo TEXT NOT NULL DEFAULT '',
+    timezone TEXT NOT NULL DEFAULT '',
+    error_summary TEXT NOT NULL DEFAULT '',
+    prompt_tokens INTEGER NOT NULL DEFAULT 0,
+    completion_tokens INTEGER NOT NULL DEFAULT 0,
+    cached_tokens INTEGER NOT NULL DEFAULT 0,
+    total_tokens INTEGER NOT NULL DEFAULT 0,
+    total_cost INTEGER NOT NULL DEFAULT 0,
+    cache_cost INTEGER NOT NULL DEFAULT 0,
+    latency_ms INTEGER NOT NULL DEFAULT 0,
+    retry_count INTEGER NOT NULL DEFAULT 0,
+    upstream_status INTEGER NOT NULL DEFAULT 0,
+    success INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_request_logs_ts ON request_logs (ts);
+CREATE INDEX IF NOT EXISTS idx_request_logs_token_ts ON request_logs (token_name, ts);
+CREATE INDEX IF NOT EXISTS idx_request_logs_model_ts ON request_logs (requested_model, ts);
+`;
+
+let requestLogsReadyPromise: Promise<void> | null = null;
+
+export const ensureRequestLogsTable = async (c: Context<HonoCustomType>): Promise<void> => {
+    if (!requestLogsReadyPromise) {
+        requestLogsReadyPromise = (async () => {
+            const statements = REQUEST_LOGS_SCHEMA.split(";").map((q) => q.trim()).filter(Boolean);
+            for (const statement of statements) {
+                await c.env.DB.prepare(statement).run();
+            }
+        })().catch((error) => {
+            requestLogsReadyPromise = null;
+            throw error;
+        });
+    }
+    await requestLogsReadyPromise;
+};
+
+const RETENTION_MS = 90 * 24 * 60 * 60 * 1000;
+
+const insertRequestLog = async (
+    c: Context<HonoCustomType>,
+    context: UsageLogContext,
+    usage: Usage,
+    costResult: UsageCostResult,
+    result: "success" | "failure",
+    errorCode: string,
+    errorSummary: string
+): Promise<void> => {
+    await ensureRequestLogsTable(c);
+    const promptTokens = Math.max(0, Math.round(safeNumber(usage.prompt_tokens)));
+    const completionTokens = Math.max(0, Math.round(safeNumber(usage.completion_tokens)));
+    const cachedTokens = Math.max(0, Math.round(safeNumber(usage.cached_tokens)));
+    const totalTokens = Math.max(
+        0,
+        Math.round(safeNumber(usage.total_tokens ?? (promptTokens + completionTokens + cachedTokens)))
+    );
+    const upstreamStatus = Math.round(safeNumber(context.trackingState.upstreamStatus));
+    await c.env.DB.prepare(
+        `INSERT INTO request_logs (
+            ts, route_id, token_hash, token_name, channel_key, provider_type,
+            requested_model, upstream_model, result, stream_mode, error_code,
+            status_family, request_id, trace_id, client_ip, user_agent, country,
+            region, city, colo, timezone, error_summary, prompt_tokens,
+            completion_tokens, cached_tokens, total_tokens, total_cost, cache_cost,
+            latency_ms, retry_count, upstream_status, success
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    ).bind(
+        Date.now(),
+        normalizeDimension(context.routeId),
+        normalizeDimension(context.tokenHash),
+        normalizeDimension(context.tokenName),
+        normalizeDimension(context.channelKey),
+        normalizeDimension(context.providerType),
+        normalizeDimension(context.requestedModel),
+        normalizeDimension(context.upstreamModel),
+        result,
+        context.streamMode,
+        normalizeDimension(errorCode),
+        getStatusFamily(upstreamStatus),
+        normalizeDimension(context.requestId),
+        normalizeDimension(context.traceId),
+        normalizeDimension(context.clientIp),
+        normalizeDimension(context.userAgent),
+        normalizeDimension(context.country),
+        normalizeDimension(context.region),
+        normalizeDimension(context.city),
+        normalizeDimension(context.colo),
+        normalizeDimension(context.timezone),
+        normalizeDimension(errorSummary),
+        promptTokens,
+        completionTokens,
+        cachedTokens,
+        totalTokens,
+        Math.max(0, Math.round(safeNumber(costResult.totalCost))),
+        Math.max(0, Math.round(safeNumber(costResult.cacheCost))),
+        Math.max(0, Date.now() - context.startedAt),
+        Math.max(0, Math.round(safeNumber(context.trackingState.retryCount))),
+        upstreamStatus,
+        result === "success" ? 1 : 0
+    ).run();
+
+    // Opportunistic retention prune (~1% of writes): keep 90 days.
+    if (Math.random() < 0.01) {
+        await c.env.DB.prepare(`DELETE FROM request_logs WHERE ts < ?`)
+            .bind(Date.now() - RETENTION_MS)
+            .run();
+    }
+};
+
+const scheduleRequestLog = (
+    c: Context<HonoCustomType>,
+    context: UsageLogContext,
+    usage: Usage,
+    costResult: UsageCostResult,
+    result: "success" | "failure",
+    errorCode: string,
+    errorSummary: string
+) => {
+    const promise = insertRequestLog(c, context, usage, costResult, result, errorCode, errorSummary)
+        .catch((error) => console.error("Failed to write D1 request log:", error));
+    try {
+        c.executionCtx.waitUntil(promise);
+    } catch {
+        // No execution context (tests): the promise still runs.
+        void promise;
+    }
+};
+
+
 export type UsageLogContext = {
     routeId: string;
     tokenHash: string;
@@ -198,7 +353,7 @@ const buildCommonPoint = (
     const completionTokens = safeNumber(usage.completion_tokens);
     const cachedTokens = safeNumber(usage.cached_tokens);
     const totalTokens = safeNumber(
-        usage.total_tokens ?? (promptTokens + completionTokens)
+        usage.total_tokens ?? (promptTokens + completionTokens + cachedTokens)
     );
     const upstreamStatus = safeNumber(context.trackingState.upstreamStatus);
 
@@ -249,6 +404,7 @@ export const writeUsageSuccessEvent = (
     costResult: UsageCostResult
 ) => {
     writeDataPoint(c, buildCommonPoint(context, usage, costResult, "success", "", ""));
+    scheduleRequestLog(c, context, usage, costResult, "success", "", "");
 };
 
 export const writeUsageFailureEvent = (
@@ -269,6 +425,15 @@ export const writeUsageFailureEvent = (
             params.errorCode,
             params.errorSummary || context.trackingState.errorSummary || ""
         )
+    );
+    scheduleRequestLog(
+        c,
+        context,
+        {},
+        { totalCost: 0, cacheCost: 0 },
+        "failure",
+        params.errorCode,
+        params.errorSummary || context.trackingState.errorSummary || ""
     );
 };
 

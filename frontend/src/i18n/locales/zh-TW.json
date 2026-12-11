@@ -200,7 +200,13 @@
       "modelJsonIdEmpty": "模型 JSON 中的 id 不能為空",
       "defaultParamsJsonInvalid": "預設參數 JSON 格式錯誤",
       "defaultParamsJsonMustBeObject": "預設參數必須是 JSON 物件"
-    }
+    },
+    "autoCheck": "自動檢測",
+    "autoCheckHint": "探測上游支援 chat completions 還是 responses",
+    "autoCheckResult": "Chat：{{chat}} · Responses：{{responses}}",
+    "autoCheckSetType": "類型已設為 {{type}}，儲存後生效",
+    "autoCheckInconclusive": "自動檢測無結論（鑑權/模型/網路），類型未更改",
+    "saveVerifyFailed": "儲存未落盤（已存類型：{{type}}），請重試。"
   },
   "tokens": {
     "title": "令牌管理",

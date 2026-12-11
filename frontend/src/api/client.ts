@@ -179,7 +179,7 @@ async function request<T>(
   try {
     const config = await requestInterceptor(options)
     const requestConfig = isAdminEndpoint(endpoint)
-      ? { ...config, credentials: 'include' as const }
+      ? { ...config, credentials: 'include' as const, cache: 'no-store' as const }
       : config
     const response = await fetch(url, requestConfig)
     return responseInterceptor(response, behavior)
@@ -211,6 +211,12 @@ export const apiClient = {
 
   saveChannel: (key: string, config: unknown) =>
     request(`/api/admin/channel/${encodeURIComponent(key)}`, {
+      method: 'POST',
+      body: JSON.stringify(config),
+    }),
+
+  detectChannelApi: (config: unknown) =>
+    request<ApiResponse>('/api/admin/channel-detect', {
       method: 'POST',
       body: JSON.stringify(config),
     }),

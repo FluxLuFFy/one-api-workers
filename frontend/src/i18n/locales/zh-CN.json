@@ -200,7 +200,13 @@
       "modelJsonIdEmpty": "模型 JSON 中的 id 不能为空",
       "defaultParamsJsonInvalid": "默认参数 JSON 格式错误",
       "defaultParamsJsonMustBeObject": "默认参数必须是 JSON 对象"
-    }
+    },
+    "autoCheck": "自动检测",
+    "autoCheckHint": "探测上游支持 chat completions 还是 responses",
+    "autoCheckResult": "Chat：{{chat}} · Responses：{{responses}}",
+    "autoCheckSetType": "类型已设为 {{type}}，保存后生效",
+    "autoCheckInconclusive": "自动检测无结论（鉴权/模型/网络），类型未更改",
+    "saveVerifyFailed": "保存未落盘（已存类型：{{type}}），请重试。"
   },
   "tokens": {
     "title": "令牌管理",

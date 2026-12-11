@@ -7,9 +7,14 @@ import { resolveRouteId } from "./shared/route-policy"
 import { resolveChannel } from "./shared/channel-resolver"
 import { executeWithFallbackChannels } from "./shared/upstream-retry"
 import { ModelsEndpoint } from "./models"
+import { apiRootHandler, apiNotFoundHandler } from "./root"
 
 export const api = fromHono(new Hono<HonoCustomType>())
 
+api.use("/v1", async (c, next) => {
+    await db.ensureReady(c);
+    await next();
+});
 api.use("/v1/*", async (c, next) => {
     await db.ensureReady(c);
     await next();
@@ -35,7 +40,7 @@ class UnifiedProxyEndpoint extends OpenAPIRoute {
     async handle(c: Context<HonoCustomType>) {
         const routeId = resolveRouteId(c.req.path)
         if (!routeId) {
-            return c.text("Unknown route", 404)
+            return apiNotFoundHandler(c)
         }
 
         const result = await resolveChannel(c, routeId)
@@ -61,3 +66,7 @@ api.post("/v1/messages", UnifiedProxyEndpoint)
 api.post("/v1/responses", UnifiedProxyEndpoint)
 api.post("/v1/audio/speech", UnifiedProxyEndpoint)
 api.get("/v1/models", ModelsEndpoint)
+
+api.get("/v1", apiRootHandler)
+api.get("/v1/", apiRootHandler)
+api.all("/v1/*", apiNotFoundHandler)

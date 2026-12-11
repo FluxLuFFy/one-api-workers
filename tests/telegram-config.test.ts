@@ -42,12 +42,12 @@ for (const [label, invalid] of [
     ["changed credentials", { telegramBotToken: "changed-token" }],
 ] as const) {
     test(`enabling Telegram with ${label} returns 400 and preserves existing protection`, async () => {
-        const before = fixture.sqlite.query("SELECT * FROM settings ORDER BY key").all();
+        const before = await getSystemConfig(fixture.context);
         const response = await update({ ...verified, ...invalid });
         expect(response.status).toBe(400);
         expect(await response.text()).toContain("成功发送测试消息");
         expect(await getSystemConfig(fixture.context)).toEqual(original);
-        expect(fixture.sqlite.query("SELECT * FROM settings ORDER BY key").all()).toEqual(before);
+        expect(await getSystemConfig(fixture.context)).toEqual(before);
 
         const headerOnly = await app.request("/api/admin/system/config", {
             headers: { "x-admin-token": "fixture-admin-token" },

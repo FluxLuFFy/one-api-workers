@@ -96,6 +96,18 @@ const buildDirectLoginResponse = async (
     } as CommonResponse;
 };
 
+export const timingSafeEqual = (a: string, b: string): boolean => {
+    const encoder = new TextEncoder();
+    const aBytes = encoder.encode(a);
+    const bBytes = encoder.encode(b);
+    let diff = aBytes.length ^ bBytes.length;
+    const length = Math.max(aBytes.length, bBytes.length);
+    for (let i = 0; i < length; i += 1) {
+        diff |= (aBytes[i] || 0) ^ (bBytes[i] || 0);
+    }
+    return diff === 0;
+};
+
 export class AdminLoginStartEndpoint extends OpenAPIRoute {
     schema = {
         tags: ["Admin API"],
@@ -117,7 +129,7 @@ export class AdminLoginStartEndpoint extends OpenAPIRoute {
 
     async handle(c: Context<HonoCustomType>) {
         const parsedBody = loginStartRequestSchema.safeParse(
-            await c.req.json<{ token: string }>()
+            await c.req.json().catch(() => null)
         );
         if (!parsedBody.success) {
             return c.text(parsedBody.error.issues[0]?.message || "管理员令牌不能为空", 400);
@@ -143,7 +155,7 @@ export class AdminLoginStartEndpoint extends OpenAPIRoute {
         const securityConfig = systemConfig.adminSecurity;
         const securityEnabled = isTelegramSecurityEnabled(securityConfig);
 
-        if (!c.env.ADMIN_TOKEN || body.token !== c.env.ADMIN_TOKEN) {
+        if (!c.env.ADMIN_TOKEN || !timingSafeEqual(body.token, c.env.ADMIN_TOKEN)) {
             const failureLimit = await consumeAdminRateLimit(
                 c,
                 ADMIN_LOGIN_START_FAILURE_POLICY,
@@ -246,7 +258,7 @@ export class AdminLoginVerifyEndpoint extends OpenAPIRoute {
 
     async handle(c: Context<HonoCustomType>) {
         const parsedBody = loginVerifyRequestSchema.safeParse(
-            await c.req.json<{ challengeId: string; code: string }>()
+            await c.req.json().catch(() => null)
         );
         if (!parsedBody.success) {
             return c.text(parsedBody.error.issues[0]?.message || "验证码格式无效", 400);

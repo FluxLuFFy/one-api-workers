@@ -1,11 +1,17 @@
 import { Context } from "hono"
+import {
+    getChannelRows,
+    getTokenRow,
+    getTokenUsage,
+    listChannelRows,
+} from "../../storage/r2-config";
 
 export const getApiKeyFromHeaders = (c: Context<HonoCustomType>): string | null => {
     const authHeader = c.req.raw.headers.get('Authorization');
     const xApiKey = c.req.raw.headers.get('x-api-key');
 
     if (authHeader) {
-        return authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : authHeader.trim();
+        return /^Bearer\s+/i.test(authHeader) ? authHeader.replace(/^Bearer\s+/i, "").trim() : authHeader.trim();
     }
     if (xApiKey) {
         return xApiKey.trim();
@@ -14,17 +20,16 @@ export const getApiKeyFromHeaders = (c: Context<HonoCustomType>): string | null 
 }
 
 export const fetchTokenData = async (c: Context<HonoCustomType>, apiKey: string) => {
-    const tokenResult = await c.env.DB.prepare(
-        `SELECT * FROM api_token WHERE key = ?`
-    ).bind(apiKey).first();
+    // Token config lives in R2; the usage counter lives in D1.
+    const tokenRow = await getTokenRow(c, apiKey);
 
-    if (!tokenResult || !tokenResult.value) {
+    if (!tokenRow || !tokenRow.value) {
         return null;
     }
 
     let tokenData: ApiTokenData;
     try {
-        tokenData = JSON.parse(tokenResult.value as string) as ApiTokenData;
+        tokenData = JSON.parse(tokenRow.value) as ApiTokenData;
     } catch (error) {
         console.error('Invalid token config, treating as invalid:', error);
         return null;
@@ -32,7 +37,7 @@ export const fetchTokenData = async (c: Context<HonoCustomType>, apiKey: string)
 
     return {
         tokenData,
-        usage: tokenResult.usage as number || 0,
+        usage: await getTokenUsage(c, apiKey),
     };
 }
 
@@ -43,19 +48,12 @@ export const fetchChannelsForToken = async (
     const channelKeys = tokenData.channel_keys;
 
     if (!channelKeys || channelKeys.length === 0) {
-        return await c.env.DB.prepare(
-            `SELECT key, value FROM channel_config`
-        ).all<ChannelConfigRow>();
+        return { results: await listChannelRows(c) };
     }
 
-    const channelQuery = channelKeys.map(() => '?').join(',');
-    return await c.env.DB.prepare(
-        `SELECT key, value FROM channel_config WHERE key IN (${channelQuery})`
-    ).bind(...channelKeys).all<ChannelConfigRow>();
+    return { results: await getChannelRows(c, channelKeys) };
 }
 
 export const fetchAllChannels = async (c: Context<HonoCustomType>) => {
-    return await c.env.DB.prepare(
-        `SELECT key, value FROM channel_config`
-    ).all<ChannelConfigRow>();
+    return { results: await listChannelRows(c) };
 }

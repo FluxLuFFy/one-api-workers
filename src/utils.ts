@@ -1,26 +1,6 @@
 import { Context } from "hono";
 import { normalizeChannelConfig } from "./channel-config";
-
-const getJsonObjectValue = <T = any>(
-    value: string | any
-): T | null => {
-    if (value == undefined || value == null) {
-        return null;
-    }
-    if (typeof value === "object") {
-        return value as T;
-    }
-    if (typeof value !== "string") {
-        return null;
-    }
-    try {
-        return JSON.parse(value) as T;
-    } catch (e) {
-        console.error(`GetJsonValue: Failed to parse ${value}`, e);
-    }
-    return null;
-}
-
+import { getSettingFromR2, saveSettingToR2 } from "./storage/r2-config";
 
 export const getJsonSetting = async <T = any>(
     c: Context<HonoCustomType>, key: string
@@ -32,33 +12,26 @@ export const getJsonSetting = async <T = any>(
     try {
         return JSON.parse(value) as T;
     } catch (e) {
-        console.error(`GetJsonSetting: Failed to parse ${key}`, e);
+        // Fail closed: corrupt system/pricing config must not silently
+        // become defaults (Telegram off / models free).
+        console.error(`GetJsonSetting: corrupt JSON for ${key}`);
+        throw new Error(`Corrupt configuration for ${key}`);
     }
-    return null;
 }
 
 export const getSetting = async (
     c: Context<HonoCustomType>, key: string
 ): Promise<string | null> => {
-    try {
-        const value = await c.env.DB.prepare(
-            `SELECT value FROM settings where key = ?`
-        ).bind(key).first<string>("value");
-        return value;
-    } catch (error) {
-        console.error(`GetSetting: Failed to get ${key}`, error);
-    }
-    return null;
+    // Settings live in R2 (config/settings/<key>.json). Read errors
+    // propagate (fail closed) instead of looking like "not configured".
+    return await getSettingFromR2(c, key);
 }
 
 export const saveSetting = async (
     c: Context<HonoCustomType>,
     key: string, value: string
 ) => {
-    await c.env.DB.prepare(
-        `INSERT INTO settings (key, value) VALUES (?, ?)`
-        + ` ON CONFLICT(key) DO UPDATE SET value = ?, updated_at = datetime('now')`
-    ).bind(key, value, value).run();
+    await saveSettingToR2(c, key, value);
     return true;
 }
 

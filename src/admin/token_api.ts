@@ -4,6 +4,15 @@ import { z } from 'zod';
 
 import { CommonErrorResponse, CommonSuccessfulResponse } from "../model";
 import { TokenUtils } from "./token_utils";
+import {
+    channelExists,
+    deleteTokenRow,
+    getTokenRow,
+    listTokenRows,
+    listTokenUsage,
+    putTokenRow,
+    resetTokenUsage,
+} from "../storage/r2-config";
 
 // Token 列表 API
 export class TokenListEndpoint extends OpenAPIRoute {
@@ -23,13 +32,18 @@ export class TokenListEndpoint extends OpenAPIRoute {
     };
 
     async handle(c: Context<HonoCustomType>) {
-        const result = await c.env.DB.prepare(
-            `SELECT * FROM api_token ORDER BY created_at DESC`
-        ).all<ApiTokenRow>();
+        // Token configs live in R2; usage counters live in D1.
+        const [rows, usageByKey] = await Promise.all([
+            listTokenRows(c),
+            listTokenUsage(c),
+        ]);
+        const data: ApiTokenRow[] = rows
+            .map((row) => ({ ...row, usage: usageByKey.get(row.key) || 0 }))
+            .sort((a, b) => (b.created_at || "").localeCompare(a.created_at || ""));
 
         return {
             success: true,
-            data: result.results
+            data
         } as CommonResponse;
     }
 }
@@ -63,37 +77,52 @@ export class TokenUpsertEndpoint extends OpenAPIRoute {
     };
 
     async handle(c: Context<HonoCustomType>) {
-        const body = await c.req.json<ApiTokenData>();
+        let body: ApiTokenData;
+        try {
+            body = await c.req.json<ApiTokenData>();
+        } catch {
+            return c.text('Invalid JSON body', 400);
+        }
+        // Enforce schema: omitted channel_keys must not silently mean
+        // "all channels", and -0.6 must not round to unlimited (-1).
+        if (!body || typeof body !== 'object'
+            || typeof body.name !== 'string'
+            || !Array.isArray(body.channel_keys)
+            || !body.channel_keys.every((entry) => typeof entry === 'string')
+            || !(body.total_quota === -1
+                || (typeof body.total_quota === 'number'
+                    && Number.isInteger(body.total_quota)
+                    && body.total_quota >= 0))) {
+            return c.text('Invalid token config: name (string), channel_keys (string[]), total_quota (-1 or nonnegative integer) required', 400);
+        }
         const normalizedBody: ApiTokenData = {
-            ...body,
-            total_quota: TokenUtils.normalizeQuota(body.total_quota),
+            name: body.name,
+            channel_keys: body.channel_keys,
+            total_quota: body.total_quota,
         };
         const { key } = c.req.param();
 
-        // Validate channels exist using batch query (if channel_keys is not empty)
+        // Validate channels exist in R2 (if channel_keys is not empty)
         if (normalizedBody.channel_keys && normalizedBody.channel_keys.length > 0) {
-            const channelQuery = normalizedBody.channel_keys.map(() => '?').join(',');
-            const existingChannels = await c.env.DB.prepare(
-                `SELECT key FROM channel_config WHERE key IN (${channelQuery})`
-            ).bind(...normalizedBody.channel_keys).all();
-
-            if (!existingChannels.results || existingChannels.results.length !== normalizedBody.channel_keys.length) {
-                const existingKeys = existingChannels.results?.map((row: any) => row.key) || [];
-                const missingKeys = normalizedBody.channel_keys.filter(key => !existingKeys.includes(key));
+            const existence = await Promise.all(
+                normalizedBody.channel_keys.map(async (channelKey) => ({
+                    channelKey,
+                    exists: await channelExists(c, channelKey),
+                }))
+            );
+            const missingKeys = existence
+                .filter((entry) => !entry.exists)
+                .map((entry) => entry.channelKey);
+            if (missingKeys.length > 0) {
                 return c.text(`Channels not found: ${missingKeys.join(', ')}`, 400);
             }
         }
 
-        // Upsert token directly using SQL with ON CONFLICT
-        const result = await c.env.DB.prepare(
-            `INSERT INTO api_token (key, value)
-             VALUES (?, ?)
-             ON CONFLICT(key) DO UPDATE SET
-             value = excluded.value,
-             updated_at = datetime('now')`
-        ).bind(key, JSON.stringify(normalizedBody)).run();
-
-        if (!result.success) {
+        // Token config goes to R2; putTokenRow also ensures the D1 usage row.
+        try {
+            await putTokenRow(c, key, JSON.stringify(normalizedBody));
+        } catch (error) {
+            console.error('Failed to upsert token:', error);
             return c.text('Failed to upsert token', 500);
         }
 
@@ -123,13 +152,14 @@ export class TokenResetUsageEndpoint extends OpenAPIRoute {
     async handle(c: Context<HonoCustomType>) {
         const { key } = c.req.param();
 
-        const result = await c.env.DB.prepare(
-            `UPDATE api_token SET usage = 0, updated_at = datetime('now') WHERE key = ?`
-        ).bind(key).run();
+        if (!await getTokenRow(c, key)) {
+            return c.text('Token not found', 404);
+        }
+        await resetTokenUsage(c, key);
 
         return {
             success: true,
-            data: result.success
+            data: true
         } as CommonResponse;
     }
 }
@@ -153,14 +183,14 @@ export class TokenDeleteEndpoint extends OpenAPIRoute {
     async handle(c: Context<HonoCustomType>) {
         const { key } = c.req.param();
 
-        // Delete token directly using SQL
-        const result = await c.env.DB.prepare(
-            `DELETE FROM api_token WHERE key = ?`
-        ).bind(key).run();
+        if (!await getTokenRow(c, key)) {
+            return c.text('Token not found', 404);
+        }
+        await deleteTokenRow(c, key);
 
         return {
             success: true,
-            data: result.success
+            data: true
         } as CommonResponse;
     }
 }

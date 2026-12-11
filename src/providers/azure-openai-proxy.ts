@@ -36,7 +36,8 @@ export default {
         saveUsage: (usage: Usage) => Promise<void>,
         trackingState: RequestTrackingState,
     ): Promise<Response> {
-        const { stream } = requestBody;
+        const isAudioSpeech = new URL(c.req.url).pathname.endsWith("/audio/speech");
+        const stream = requestBody.stream === true && !isAudioSpeech;
 
         if (stream) {
             requestBody.stream_options = {
@@ -46,7 +47,7 @@ export default {
         }
 
         const proxyRequest = buildProxyRequest(c.req.raw, requestBody, config)
-        const response = await fetch(proxyRequest)
+        const response = await fetch(proxyRequest, { signal: AbortSignal.any([c.req.raw.signal, AbortSignal.timeout(180_000)]) })
         trackingState.upstreamStatus = response.status
 
         if (stream) {
@@ -60,8 +61,12 @@ export default {
                     console.warn("Failed to track usage from upstream stream:", error)
                 })
             )
+            const streamHeaders = new Headers(response.headers);
+            streamHeaders.delete("content-length");
+            streamHeaders.delete("content-encoding");
+            streamHeaders.delete("set-cookie");
             return new Response(streamForClient, {
-                headers: response.headers,
+                headers: streamHeaders,
                 status: response.status,
                 statusText: response.statusText,
             })

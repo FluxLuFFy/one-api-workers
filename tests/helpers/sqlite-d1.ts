@@ -32,8 +32,36 @@ export function createTestDatabase() {
             return sqlite.transaction(() => statements.map(statement => statement.execute()))();
         },
     };
+    // In-memory R2 mock: config (channels/tokens/settings) lives in R2 in
+    // the hybrid deployment, so tests need CONFIG_R2 alongside D1.
+    const r2Store = new Map<string, string>();
+    const configR2 = {
+        async get(key: string) {
+            const value = r2Store.get(key);
+            return value === undefined ? null : { text: async () => value };
+        },
+        async head(key: string) {
+            return r2Store.has(key) ? {} : null;
+        },
+        async put(key: string, value: string) {
+            r2Store.set(key, value);
+            return {};
+        },
+        async delete(key: string) {
+            r2Store.delete(key);
+        },
+        async list(options?: { prefix?: string }) {
+            const prefix = options?.prefix || "";
+            return {
+                objects: [...r2Store.keys()]
+                    .filter((key) => key.startsWith(prefix))
+                    .map((key) => ({ key })),
+                truncated: false,
+            };
+        },
+    };
     const context = new Context<HonoCustomType>(new Request("http://localhost/"), {
-        env: { DB: database } as unknown as CloudflareBindings,
+        env: { DB: database, CONFIG_R2: configR2 } as unknown as CloudflareBindings,
     });
     return { sqlite, database, context, close: () => sqlite.close() };
 }

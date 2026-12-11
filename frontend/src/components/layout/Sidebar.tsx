@@ -9,8 +9,6 @@ import {
   TestTube2,
   GitBranch,
   Languages,
-  Moon,
-  Sun,
   Check,
   LogOut,
   X,
@@ -18,9 +16,9 @@ import {
   PanelLeftOpen,
   SlidersHorizontal,
   Zap,
+  Search,
 } from "lucide-react";
 import { useAuthStore } from "@/store/auth";
-import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { changeLanguage, SUPPORTED_LANGUAGES, type SupportedLanguage } from "@/i18n";
 import {
@@ -30,6 +28,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+import { ThemeToggle } from "@/components/ThemeToggle";
 
 type NavGroup = "overview" | "management" | "tools" | "system";
 
@@ -73,28 +72,6 @@ export function Sidebar({
   const location = useLocation();
   const navigate = useNavigate();
   const { logout } = useAuthStore();
-  const [theme, setTheme] = useState<"light" | "dark">(() => {
-    if (typeof window !== "undefined") {
-      const savedTheme = localStorage.getItem("theme");
-      const isDark = savedTheme === "dark" || (!savedTheme && document.documentElement.classList.contains("dark"));
-      if (isDark) {
-        document.documentElement.classList.add("dark");
-      }
-      return isDark ? "dark" : "light";
-    }
-    return "light";
-  });
-
-  const setThemeMode = (nextTheme: "light" | "dark") => {
-    setTheme(nextTheme);
-    localStorage.setItem("theme", nextTheme);
-    if (nextTheme === "dark") {
-      document.documentElement.classList.add("dark");
-    } else {
-      document.documentElement.classList.remove("dark");
-    }
-  };
-
   const langLabels: Record<SupportedLanguage, string> = {
     "zh-CN": t("language.zhCN"),
     "zh-TW": t("language.zhTW"),
@@ -128,7 +105,7 @@ export function Sidebar({
           "group relative flex items-center gap-3 px-3 py-2 rounded-md text-[13px] font-medium transition-all duration-150",
           collapsed && "justify-center px-0 w-10 h-10 mx-auto",
           isActive
-            ? "bg-primary text-primary-foreground shadow-sm shadow-primary/20"
+            ? "bg-primary/15 text-foreground shadow-[inset_0_0_0_1px] shadow-primary/30 [&_svg]:text-primary"
             : "text-muted-foreground hover:text-foreground hover:bg-muted/80",
         )}
       >
@@ -169,7 +146,7 @@ export function Sidebar({
         className={cn("h-14 flex items-center border-b px-2", collapsed ? "justify-center px-0" : "justify-between")}
       >
         {collapsed ? (
-          <div className="w-9 h-9 rounded-lg bg-gradient-to-br from-primary to-primary/70 flex items-center justify-center">
+          <div className="w-9 h-9 rounded-lg bg-primary flex items-center justify-center">
             <Zap className="h-4 w-4 text-white" />
           </div>
         ) : (
@@ -189,6 +166,20 @@ export function Sidebar({
           </>
         )}
       </div>
+
+      {!collapsed && (
+        <div className="px-2.5 pt-3">
+          <button
+            type="button"
+            onClick={() => window.dispatchEvent(new KeyboardEvent("keydown", { key: "k", ctrlKey: true }))}
+            className="flex h-9 w-full items-center gap-2 rounded-md border bg-muted/40 px-3 text-[13px] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+          >
+            <Search className="h-3.5 w-3.5" />
+            <span className="flex-1 text-left">Search…</span>
+            <kbd className="rounded border bg-card px-1.5 py-0.5 font-mono text-[10px]">Ctrl K</kbd>
+          </button>
+        </div>
+      )}
 
       {/* Navigation */}
       <nav className="flex-1 px-2.5 py-3 overflow-y-auto scrollbar-thin">
@@ -229,33 +220,7 @@ export function Sidebar({
               <TooltipContent side="top">GitHub</TooltipContent>
             </Tooltip>
 
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <button
-                  type="button"
-                  aria-label={`${t("sidebar.theme")} · ${theme === "dark" ? t("sidebar.darkMode") : t("sidebar.lightMode")}`}
-                  className={actionButtonClassName}
-                >
-                  {theme === "dark" ? <Moon className="h-3.5 w-3.5" /> : <Sun className="h-3.5 w-3.5" />}
-                </button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent side="top" align="center" className="w-40">
-                <DropdownMenuItem className="justify-between" onSelect={() => setThemeMode("light")}>
-                  <span className="flex items-center gap-2">
-                    <Sun className="h-3.5 w-3.5" />
-                    {t("sidebar.lightMode")}
-                  </span>
-                  {theme === "light" && <Check className="h-3.5 w-3.5 text-primary" />}
-                </DropdownMenuItem>
-                <DropdownMenuItem className="justify-between" onSelect={() => setThemeMode("dark")}>
-                  <span className="flex items-center gap-2">
-                    <Moon className="h-3.5 w-3.5" />
-                    {t("sidebar.darkMode")}
-                  </span>
-                  {theme === "dark" && <Check className="h-3.5 w-3.5 text-primary" />}
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
+            <ThemeToggle compact className={actionButtonClassName} />
 
             <DropdownMenu>
               <DropdownMenuTrigger asChild>

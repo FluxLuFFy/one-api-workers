@@ -1,8 +1,14 @@
 @import 'tailwindcss';
 
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  color-scheme: light;
+}
+
 @theme {
   /* Refined color system - Deep indigo theme */
-  --color-background: hsl(220 20% 97%);
+  --color-background: #f4f4f6;
   --color-foreground: hsl(224 71% 4%);
   --color-card: hsl(0 0% 100%);
   --color-card-foreground: hsl(224 71% 4%);
@@ -10,7 +16,7 @@
   --color-popover-foreground: hsl(224 71% 4%);
 
   /* Primary - Vibrant indigo */
-  --color-primary: #242424;
+  --color-primary: #6d5df0;
   --color-primary-foreground: hsl(0 0% 100%);
 
   /* Secondary */
@@ -42,57 +48,50 @@
   --color-info-foreground: hsl(0 0% 100%);
 
   /* Border & Input */
-  --color-border: hsl(220 13% 91%);
-  --color-input: hsl(220 13% 91%);
+  --color-border: #e2e2e8;
+  --color-input: #d8d8e0;
 
   /* Sidebar */
   --color-sidebar: hsl(224 71% 4%);
   --color-sidebar-foreground: hsl(210 20% 98%);
   --color-sidebar-muted: hsl(220 17% 17%);
-  --color-sidebar-accent: hsl(234 89% 60%);
+  --color-sidebar-accent: #7c6cf0;
 
-  --radius: 0.625rem;
+  --radius: 0.5rem;
+  --color-ring: #7c6cf0;
 }
 
 .dark {
-  --color-background: #0e0f11;
-  --color-foreground: hsl(210 20% 98%);
-  --color-card: #131416;
-  --color-card-foreground: hsl(210 20% 98%);
-  --color-popover: #0e0f11;
-  --color-popover-foreground: hsl(210 20% 98%);
-
-  --color-primary: #1c1e20;
-  --color-primary-foreground: hsl(0 0% 100%);
-
-  --color-secondary: #1c1e20;
-  --color-secondary-foreground: hsl(210 20% 98%);
-
-  --color-muted: #1c1e20;
-  --color-muted-foreground: hsl(220 9% 56%);
-
-  --color-accent: #191b1e;
-  --color-accent-foreground: hsl(210 20% 98%);
-
-  --color-destructive: hsl(0 72% 51%);
-  --color-destructive-foreground: hsl(0 0% 98%);
-
-  --color-success: hsl(142 71% 40%);
-  --color-success-foreground: hsl(0 0% 98%);
-
-  --color-warning: hsl(38 92% 45%);
-  --color-warning-foreground: hsl(0 0% 98%);
-
-  --color-info: hsl(199 89% 42%);
-  --color-info-foreground: hsl(0 0% 98%);
-
-  --color-border: #1c1d20;
-  --color-input: #1c1d20;
-
-  --color-sidebar: hsl(224 71% 3%);
-  --color-sidebar-foreground: hsl(210 20% 98%);
-  --color-sidebar-muted: hsl(224 30% 10%);
-  --color-sidebar-accent: #363738;
+  color-scheme: dark;
+  --color-background: #08090a;
+  --color-foreground: #f2f2f4;
+  --color-card: #101114;
+  --color-card-foreground: #f2f2f4;
+  --color-popover: #16171b;
+  --color-popover-foreground: #f2f2f4;
+  --color-primary: #7c6cf0;
+  --color-primary-foreground: #ffffff;
+  --color-secondary: #1b1c21;
+  --color-secondary-foreground: #ececf0;
+  --color-muted: #17181d;
+  --color-muted-foreground: #a1a1ab;
+  --color-accent: #1e1f26;
+  --color-accent-foreground: #f2f2f4;
+  --color-destructive: hsl(0 72% 55%);
+  --color-destructive-foreground: #ffffff;
+  --color-success: hsl(142 65% 45%);
+  --color-success-foreground: #ffffff;
+  --color-warning: hsl(38 92% 50%);
+  --color-warning-foreground: #ffffff;
+  --color-info: hsl(199 89% 48%);
+  --color-info-foreground: #ffffff;
+  --color-border: #23242b;
+  --color-input: #2b2c34;
+  --color-ring: #7c6cf0;
+  --color-sidebar: #0b0c0e;
+  --color-sidebar-foreground: #f2f2f4;
+  --color-sidebar-muted: #17181d;
+  --color-sidebar-accent: #7c6cf0;
 }
 
 @layer base {
@@ -108,6 +107,7 @@
 
   body {
     @apply bg-background text-foreground antialiased;
+    transition: background-color .18s ease, color .18s ease;
     font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   }
 
@@ -118,6 +118,11 @@
     cursor: pointer;
   }
 
+  ::selection { background: #7c6cf0; color: #fff; }
+  :focus-visible { outline: 2px solid color-mix(in srgb, #7c6cf0 65%, transparent); outline-offset: 2px; }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
+  }
   h1, h2, h3, h4, h5, h6 {
     font-weight: 600;
     letter-spacing: -0.025em;
@@ -169,8 +174,8 @@
 
   .dark .shadow-soft {
     box-shadow:
-      0 0 0 1px hsl(0 0% 100% / 0.03),
-      0 1px 2px hsl(0 0% 0% / 0.2),
+      0 0 0 1px hsl(0 0% 100% / 0.07),
+      0 1px 2px hsl(0 0% 0% / 0.35),
       0 4px 8px -2px hsl(0 0% 0% / 0.25);
   }
 
@@ -221,20 +226,9 @@
       0 12px 24px -4px hsl(0 0% 0% / 0.3);
   }
 
-  /* Gradient mesh background for hero */
-  .gradient-mesh {
-    background:
-      radial-gradient(ellipse at 20% 50%, hsl(234 89% 60% / 0.08) 0%, transparent 50%),
-      radial-gradient(ellipse at 80% 20%, hsl(280 80% 60% / 0.06) 0%, transparent 50%),
-      radial-gradient(ellipse at 40% 80%, hsl(142 71% 45% / 0.05) 0%, transparent 50%);
-  }
-
-  .dark .gradient-mesh {
-    background:
-      radial-gradient(ellipse at 20% 50%, hsl(234 89% 60% / 0.12) 0%, transparent 50%),
-      radial-gradient(ellipse at 80% 20%, hsl(280 80% 60% / 0.08) 0%, transparent 50%),
-      radial-gradient(ellipse at 40% 80%, hsl(142 71% 45% / 0.06) 0%, transparent 50%);
-  }
+  /* Subtle top glow, purple only as an accent wash */
+  .gradient-mesh { background: radial-gradient(ellipse 60% 320px at 50% -80px, hsl(252 79% 69% / 0.07), transparent 70%); }
+  .grid-pattern { background-image: none; }
 
   /* Shimmer effect */
   @keyframes shimmer {

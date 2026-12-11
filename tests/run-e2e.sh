@@ -119,7 +119,7 @@ echo ""
 echo "--- GET /v1/models ---"
 
 R=$(do_get "$API/v1/models")
-assert_http "no key → empty list" "200" '"data":\[\]' "$R"
+assert_http "no key → 401" "401" "not found" "$R"
 
 R=$(do_get -H "Authorization: Bearer bad" "$API/v1/models")
 assert_http "invalid key → 401" "401" "Invalid API key" "$R"

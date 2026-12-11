@@ -34,7 +34,7 @@ export const processStreamData = async (
                 }
                 continue
             }
-            if (event.type !== "response.completed") {
+            if (event.type !== "response.completed" && event.type !== "response.incomplete") {
                 continue
             }
             const usage = extractUsageFromResponse(event.response)
@@ -84,7 +84,9 @@ export const handleStreamResponse = async (
             await processStreamData([buffer], usageSaved, outputText, outputLimit, saveUsage)
         }
 
-        if (!usageSaved.value) {
+        if (!usageSaved.value && outputText.value.length > 0) {
+            // Only estimate when output was actually observed; a failed or
+            // empty stream must not be charged estimated prompt tokens.
             const estimatedUsage = estimateUsageFromBodies(
                 requestBody,
                 undefined,
@@ -92,6 +94,7 @@ export const handleStreamResponse = async (
             )
             if (estimatedUsage) {
                 await saveUsage(estimatedUsage)
+                usageSaved.value = true
             }
         }
     } catch (error) {

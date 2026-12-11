@@ -42,6 +42,9 @@ export const calculateRequestCostRaw = (value: unknown): number => {
 };
 
 export const normalizeBillingDisplayDecimals = (value: unknown): number => {
+    if (value === undefined || value === null || value === "") {
+        return DEFAULT_BILLING_DISPLAY_DECIMALS;
+    }
     const parsed = Math.round(toFiniteNumber(value));
 
     if (!Number.isFinite(parsed)) {

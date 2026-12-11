@@ -25,6 +25,8 @@ type ClaudeMessageResponse = {
     usage: {
         input_tokens: number;
         output_tokens: number;
+        cache_read_input_tokens?: number;
+        cache_creation_input_tokens?: number;
     };
 }
 
@@ -35,6 +37,8 @@ type ClaudeStreamEvent = {
         usage: {
             input_tokens: number;
             output_tokens: number;
+            cache_read_input_tokens?: number;
+            cache_creation_input_tokens?: number;
         };
     };
     delta?: {
@@ -44,6 +48,8 @@ type ClaudeStreamEvent = {
     usage?: {
         input_tokens?: number;
         output_tokens: number;
+        cache_read_input_tokens?: number;
+        cache_creation_input_tokens?: number;
     };
 }
 
@@ -80,6 +86,22 @@ const buildProxyRequest = (
  * - Non-streaming: usage.input_tokens + usage.output_tokens
  * - Streaming: message_start (input_tokens) + message_delta (output_tokens)
  */
+const claudeUsageToUsage = (usage: {
+    input_tokens: number;
+    output_tokens: number;
+    cache_read_input_tokens?: number;
+    cache_creation_input_tokens?: number;
+}): Usage => {
+    const cached = usage.cache_read_input_tokens || 0;
+    const prompt = (usage.input_tokens || 0) + (usage.cache_creation_input_tokens || 0);
+    return {
+        prompt_tokens: prompt,
+        completion_tokens: usage.output_tokens || 0,
+        cached_tokens: cached > 0 ? cached : undefined,
+        total_tokens: prompt + cached + (usage.output_tokens || 0),
+    };
+};
+
 const checkoutUsageData = async (
     saveUsage: (usage: Usage) => Promise<void>,
     response: Response | ClaudeMessageResponse
@@ -89,16 +111,13 @@ const checkoutUsageData = async (
             ? await response.clone().json() as ClaudeMessageResponse
             : response
 
-        if (!res.usage) return;
-
-        // Convert Claude usage format to internal Usage type
-        const usage: Usage = {
-            prompt_tokens: res.usage.input_tokens,
-            completion_tokens: res.usage.output_tokens,
-            total_tokens: res.usage.input_tokens + res.usage.output_tokens,
+        if (!res.usage) {
+            // Count the successful request even if upstream omitted usage.
+            await saveUsage({ prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 })
+            return
         }
 
-        await saveUsage(usage)
+        await saveUsage(claudeUsageToUsage(res.usage))
     } catch (error) {
         console.error("Error logging Claude usage data:", error)
     }
@@ -123,7 +142,7 @@ const checkoutUsageData = async (
  */
 const processStreamData = async (
     lines: string[],
-    usageAccumulator: { input_tokens: number; output_tokens: number },
+    usageAccumulator: { input_tokens: number; output_tokens: number; cached_tokens: number },
     usageSaved: { value: boolean },
     saveUsage: (usage: Usage) => Promise<void>
 ): Promise<void> => {
@@ -145,6 +164,8 @@ const processStreamData = async (
             // Extract input tokens from message_start event
             if (event.type === "message_start" && event.message?.usage) {
                 usageAccumulator.input_tokens = event.message.usage.input_tokens
+                    + (event.message.usage.cache_creation_input_tokens || 0)
+                usageAccumulator.cached_tokens = event.message.usage.cache_read_input_tokens || 0
             }
 
             // Extract output tokens from message_delta event
@@ -154,24 +175,14 @@ const processStreamData = async (
 
             // Handle message_complete event (has complete usage info)
             if (event.type === "message_complete" && event.message?.usage && !usageSaved.value) {
-                const usage: Usage = {
-                    prompt_tokens: event.message.usage.input_tokens,
-                    completion_tokens: event.message.usage.output_tokens,
-                    total_tokens: event.message.usage.input_tokens + event.message.usage.output_tokens,
-                }
-                await saveUsage(usage)
+                await saveUsage(claudeUsageToUsage(event.message.usage))
                 usageSaved.value = true
             }
 
             // When stream ends with message_stop (fallback for old API versions)
             if (event.type === "message_stop") {
                 if (event.message?.usage && !usageSaved.value) {
-                    const usage: Usage = {
-                        prompt_tokens: event.message.usage.input_tokens,
-                        completion_tokens: event.message.usage.output_tokens,
-                        total_tokens: event.message.usage.input_tokens + event.message.usage.output_tokens,
-                    }
-                    await saveUsage(usage)
+                    await saveUsage(claudeUsageToUsage(event.message.usage))
                     usageSaved.value = true
                     continue
                 }
@@ -179,7 +190,8 @@ const processStreamData = async (
                     const usage: Usage = {
                         prompt_tokens: usageAccumulator.input_tokens,
                         completion_tokens: usageAccumulator.output_tokens,
-                        total_tokens: usageAccumulator.input_tokens + usageAccumulator.output_tokens,
+                        cached_tokens: usageAccumulator.cached_tokens > 0 ? usageAccumulator.cached_tokens : undefined,
+                        total_tokens: usageAccumulator.input_tokens + usageAccumulator.cached_tokens + usageAccumulator.output_tokens,
                     }
                     await saveUsage(usage)
                     usageSaved.value = true
@@ -216,6 +228,7 @@ const handleStreamResponse = async (
         const usageAccumulator = {
             input_tokens: 0,
             output_tokens: 0,
+            cached_tokens: 0,
         }
         const usageSaved = { value: false }
 
@@ -238,6 +251,15 @@ const handleStreamResponse = async (
         // Process any remaining buffered data
         if (buffer.trim()) {
             await processStreamData([buffer], usageAccumulator, usageSaved, saveUsage)
+        }
+        if (!usageSaved.value) {
+            await saveUsage({
+                prompt_tokens: usageAccumulator.input_tokens,
+                completion_tokens: usageAccumulator.output_tokens,
+                cached_tokens: usageAccumulator.cached_tokens > 0 ? usageAccumulator.cached_tokens : undefined,
+                total_tokens: usageAccumulator.input_tokens + usageAccumulator.cached_tokens + usageAccumulator.output_tokens,
+            })
+            usageSaved.value = true
         }
     } catch (error) {
         // 上游关闭或客户端断开都会让 tee 分支读取失败，属预期情况
@@ -274,7 +296,7 @@ export default {
 
         // Build and send proxy request
         const proxyRequest = buildProxyRequest(c.req.raw, requestBody, config)
-        const response = await fetch(proxyRequest)
+        const response = await fetch(proxyRequest, { signal: AbortSignal.any([c.req.raw.signal, AbortSignal.timeout(180_000)]) })
         trackingState.upstreamStatus = response.status
 
         // Handle streaming response
@@ -292,8 +314,12 @@ export default {
                 })
             )
 
+            const streamHeaders = new Headers(response.headers);
+            streamHeaders.delete("content-length");
+            streamHeaders.delete("content-encoding");
+            streamHeaders.delete("set-cookie");
             return new Response(streamForClient, {
-                headers: response.headers,
+                headers: streamHeaders,
                 status: response.status,
                 statusText: response.statusText,
             })

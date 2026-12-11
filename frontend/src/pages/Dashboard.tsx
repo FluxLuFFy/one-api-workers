@@ -44,10 +44,10 @@ export function Dashboard() {
   ];
 
   const steps = [
-    { num: "01", title: t('dashboard.step1Title'), desc: t('dashboard.step1Desc'), color: "text-blue-500" },
-    { num: "02", title: t('dashboard.step2Title'), desc: t('dashboard.step2Desc'), color: "text-emerald-500" },
-    { num: "03", title: t('dashboard.step3Title'), desc: t('dashboard.step3Desc'), color: "text-amber-500" },
-    { num: "04", title: t('dashboard.step4Title'), desc: t('dashboard.step4Desc'), color: "text-violet-500" },
+    { num: "01", title: t('dashboard.step1Title'), desc: t('dashboard.step1Desc'), color: "text-primary" },
+    { num: "02", title: t('dashboard.step2Title'), desc: t('dashboard.step2Desc'), color: "text-primary" },
+    { num: "03", title: t('dashboard.step3Title'), desc: t('dashboard.step3Desc'), color: "text-primary" },
+    { num: "04", title: t('dashboard.step4Title'), desc: t('dashboard.step4Desc'), color: "text-primary" },
   ];
 
   return (
@@ -61,9 +61,7 @@ export function Dashboard() {
               <span>{t('dashboard.tagline')}</span>
             </div>
             <h1 className="text-4xl md:text-5xl lg:text-[3.5rem] font-bold tracking-tight leading-[1.1] mb-5">
-              <span className="bg-gradient-to-r from-foreground via-foreground to-foreground/70 bg-clip-text text-transparent">
-                {t('dashboard.heroTitle')}
-              </span>
+              {t('dashboard.heroTitle')}
             </h1>
             <p className="text-lg md:text-xl text-muted-foreground leading-relaxed mb-8 max-w-2xl whitespace-pre-line">
               {t('dashboard.heroDescription')}
@@ -82,8 +80,8 @@ export function Dashboard() {
         </div>
 
         {/* Decorative elements */}
-        <div className="absolute top-0 right-0 w-100 h-100 bg-teal-300/10 rounded-full blur-3xl pointer-events-none" />
-        <div className="absolute bottom-0 right-1/4 w-48 h-48 bg-blue-300/20 rounded-full blur-3xl pointer-events-none" />
+        <div className="absolute top-0 right-0 w-100 h-100 bg-primary/10 rounded-full blur-3xl pointer-events-none" />
+        <div  />
       </div>
 
       <div className="px-4 md:px-6 lg:px-8 pb-8 space-y-10">
@@ -93,17 +91,14 @@ export function Dashboard() {
             {features.map((feature) => (
               <Card
                 key={feature.title}
-                className="group hover-lift border-0 bg-gradient-to-br from-card to-card overflow-hidden"
+                className="group hover-lift overflow-hidden"
               >
                 <CardContent className="p-6 relative">
-                  <div
-                    className={`absolute inset-0 bg-gradient-to-br ${feature.gradient} opacity-0 group-hover:opacity-100 transition-opacity duration-300`}
-                  />
                   <div className="relative">
                     <div
-                      className={`w-11 h-11 rounded-xl bg-gradient-to-br ${feature.iconBg} flex items-center justify-center mb-4 shadow-lg`}
+                      className="w-11 h-11 rounded-lg bg-primary/15 flex items-center justify-center mb-4"
                     >
-                      <feature.icon className="h-5 w-5 text-white" />
+                      <feature.icon className="h-5 w-5 text-primary" />
                     </div>
                     <h3 className="font-semibold mb-1.5 text-[15px]">{feature.title}</h3>
                     <p className="text-sm text-muted-foreground leading-relaxed">{feature.description}</p>

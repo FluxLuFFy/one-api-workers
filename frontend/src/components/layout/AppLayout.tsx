@@ -15,7 +15,9 @@ import { Button } from '@/components/ui/button'
 import { useAuthStore } from '@/store/auth'
 import { useToast } from '@/components/ui/use-toast'
 import { Alert, AlertDescription } from '@/components/ui/alert'
-import { Menu, RotateCcw, Zap } from 'lucide-react'
+import { Menu, RotateCcw, Search, Zap } from 'lucide-react'
+import { CommandPalette } from '@/components/CommandPalette'
+import { ThemeToggle } from '@/components/ThemeToggle'
 import { parseUtcTimestamp } from '@/lib/utils'
 import { useTranslation } from 'react-i18next'
 import { getLocaleString } from '@/i18n'
@@ -151,29 +153,38 @@ export function AppLayout({ children }: AppLayoutProps) {
       )}
 
       <div className="flex min-w-0 flex-1 flex-col">
-        {isAuthenticated && !isAuthLoading && (
-          <header className="flex items-center justify-between border-b bg-card/80 backdrop-blur-sm px-4 py-2.5 lg:hidden sticky top-0 z-30">
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              className="h-9 w-9"
-              onClick={() => setIsMobileNavOpen(true)}
-              aria-label={t('sidebar.openSidebar')}
-            >
-              <Menu className="h-4 w-4" />
-            </Button>
-            <div className="flex items-center gap-2">
-              <div className="w-7 h-7 rounded-lg bg-gradient-to-br from-primary to-primary/70 flex items-center justify-center">
-                <Zap className="h-3.5 w-3.5 text-white" />
-              </div>
-              <span className="font-semibold text-sm tracking-tight">One API on Workers</span>
+        <header className="flex items-center justify-between border-b bg-card/80 backdrop-blur-sm px-4 py-2.5 sticky top-0 z-30">
+          <div className="flex items-center gap-2 lg:hidden">
+            {isAuthenticated && !isAuthLoading && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className="h-9 w-9"
+                onClick={() => setIsMobileNavOpen(true)}
+                aria-label={t('sidebar.openSidebar')}
+              >
+                <Menu className="h-4 w-4" />
+              </Button>
+            )}
+            <div className="w-7 h-7 rounded-lg bg-primary flex items-center justify-center">
+              <Zap className="h-3.5 w-3.5 text-white" />
             </div>
-            <div className="h-9 w-9" />
-          </header>
-        )}
+            <span className="font-semibold text-sm tracking-tight">One API on Workers</span>
+          </div>
+          <div className="hidden lg:block" />
+          <div className="flex items-center gap-2">
+            {isAuthenticated && !isAuthLoading && (
+              <button type="button" aria-label="Search (Ctrl+K)" className="flex h-9 w-9 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
+                onClick={() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true }))}>
+                <Search className="h-4 w-4" />
+              </button>
+            )}
+            <ThemeToggle />
+          </div>
+        </header>
 
-        <main className="flex-1 bg-background gradient-mesh grid-pattern">
+        <main className="flex-1 bg-background gradient-mesh">
           <div className="mx-auto max-w-7xl w-full">
             {children}
           </div>
@@ -196,6 +207,8 @@ export function AppLayout({ children }: AppLayoutProps) {
           </div>
         </div>
       )}
+
+      <CommandPalette enabled={isAuthenticated && !isAuthLoading} />
 
       {/* Auth Dialog */}
       <Dialog open={showAuthModal} onOpenChange={(open) => !open && handleCloseAuthModal()}>

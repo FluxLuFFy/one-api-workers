@@ -29,7 +29,10 @@ import {
   AlertCircle,
   Search,
   RotateCcw,
+  Terminal,
+  Link as LinkIcon,
 } from "lucide-react";
+import { GATEWAY_BASE_URL } from "@/components/QuickStartPanel";
 import { Checkbox } from "@/components/ui/checkbox";
 import { PageContainer } from "@/components/ui/page-container";
 import { useTranslation } from "react-i18next";
@@ -290,6 +293,11 @@ export function Tokens({ createMode = false, editRoute = false }: { createMode?:
     }
   };
 
+  const handleCopyCurl = (tokenKey: string) => {
+    const snippet = `curl ${GATEWAY_BASE_URL}/chat/completions \\\n  -H "Authorization: Bearer ${tokenKey}" \\\n  -H "Content-Type: application/json" \\\n  -d '{"model": "YOUR_MODEL", "messages": [{"role": "user", "content": "Hi"}]}'`;
+    void handleCopy(snippet);
+  };
+
   const handleSave = () => {
     if (!tokenKey) {
       addToast(t('tokens.fillTokenKey'), "error");
@@ -388,8 +396,9 @@ export function Tokens({ createMode = false, editRoute = false }: { createMode?:
                 placeholder={t('tokens.searchPlaceholder')}
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                className="pl-9"
+                className="pl-9 pr-16"
               />
+              <kbd className="absolute right-3 top-1/2 -translate-y-1/2 rounded border bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">Ctrl K</kbd>
             </div>
           </div>
         )}
@@ -465,7 +474,7 @@ export function Tokens({ createMode = false, editRoute = false }: { createMode?:
                             <MoreHorizontal className="h-4 w-4" />
                           </Button>
                           {isMenuOpen && (
-                            <div className="absolute right-0 top-full mt-1 w-32 bg-popover border rounded-lg shadow-lg py-1 z-10">
+                            <div className="absolute right-0 top-full mt-1 w-40 bg-popover border rounded-lg shadow-lg py-1 z-10">
                               <button
                                 className="w-full px-3 py-2 text-sm text-left hover:bg-muted flex items-center gap-2"
                                 onClick={() => handleEdit(token)}
@@ -479,6 +488,13 @@ export function Tokens({ createMode = false, editRoute = false }: { createMode?:
                               >
                                 <RotateCcw className="h-4 w-4" />
                                 {t('tokens.resetQuota')}
+                              </button>
+                              <button
+                                className="w-full px-3 py-2 text-sm text-left hover:bg-muted flex items-center gap-2"
+                                onClick={() => handleCopyCurl(token.key)}
+                              >
+                                <Terminal className="h-4 w-4" />
+                                Copy curl
                               </button>
                               <button
                                 className="w-full px-3 py-2 text-sm text-left hover:bg-muted flex items-center gap-2 text-destructive"
@@ -563,6 +579,14 @@ export function Tokens({ createMode = false, editRoute = false }: { createMode?:
                         </div>
                       </div>
                       <div className="flex items-center gap-1 flex-shrink-0">
+                        <Button variant="ghost" size="icon" className="h-8 w-8"
+                          onClick={() => handleCopy(GATEWAY_BASE_URL)} title="Copy base URL">
+                          <LinkIcon className="h-4 w-4" />
+                        </Button>
+                        <Button variant="ghost" size="icon" className="h-8 w-8"
+                          onClick={() => handleCopyCurl(token.key)} title="Copy curl example with this token">
+                          <Terminal className="h-4 w-4" />
+                        </Button>
                         <Button
                           variant="ghost"
                           size="icon"

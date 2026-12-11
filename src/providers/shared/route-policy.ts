@@ -8,6 +8,10 @@ const CHAT_COMPLETIONS_CHANNEL_TYPES: ChannelType[] = [
     "openai",
     "azure-openai",
     "gemini",
+    // Responses channels serve chat completions via translation
+    // (see shared/chat-to-responses.ts).
+    "openai-responses",
+    "azure-openai-responses",
 ]
 
 const MESSAGES_CHANNEL_TYPES: ChannelType[] = [

@@ -28,18 +28,6 @@ afterAll(async () => {
     finally { if (directory) await rm(directory, { recursive: true, force: true }); }
 });
 
-test("real local D1 preserves unlimited quota during precision migration", async () => {
-    const database = context.env.DB;
-    await database.exec("DROP TABLE api_token");
-    await database.exec("CREATE TABLE api_token (key TEXT PRIMARY KEY, value TEXT, usage REAL, created_at TEXT, updated_at TEXT)");
-    await database.prepare("INSERT INTO api_token VALUES (?, ?, 1.5, '2025-01-01', '2025-01-02')")
-        .bind("unlimited", JSON.stringify({ name: "fixture", channel_keys: [], total_quota: -1 })).run();
-    await db.migrate(context);
-    const row = await database.prepare("SELECT value, usage FROM api_token WHERE key = 'unlimited'").first<{ value: string; usage: number }>();
-    expect(JSON.parse(row!.value).total_quota).toBe(-1);
-    expect(row!.usage).toBe(1500);
-});
-
 test("real local D1 admits exactly six concurrent rate-limit requests", async () => {
     const policy = { category: "local-d1-login", maxAttempts: 6, windowMs: 60_000, blockDurationMs: 120_000, message: "limited" };
     const results = await Promise.all(Array.from({ length: 20 }, () => consumeAdminRateLimit(context, policy, "ip")));

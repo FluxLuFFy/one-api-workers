@@ -99,6 +99,7 @@ const openapi = fromHono(app, {
 });
 
 // CORS：公共 API（/v1/*）无凭据可默认放开；管理端仅放行显式配置的来源
+openapi.use('/v1', cors());
 openapi.use('/v1/*', cors());
 
 openapi.use('/api/admin/*', async (c, next) => {
@@ -160,6 +161,9 @@ app.use('*', async (c, next) => {
 openapi.onError((err, c) => {
   console.error(err)
   // 本地开发（经 Vite 代理）保留详情便于调试；对外统一脱敏
+  if (new URL(c.req.url).pathname.startsWith('/v1')) {
+    return c.json({ error: { message: "Internal Server Error", type: "server_error", code: "internal_error" } }, 500)
+  }
   if (c.env.FRONTEND_DEV_SERVER_URL) {
     return c.text(`${err.name} ${err.message}`, 500)
   }

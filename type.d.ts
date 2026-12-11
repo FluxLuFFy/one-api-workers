@@ -13,8 +13,26 @@ interface AnalyticsEngineDataset {
     writeDataPoints?: (points: AnalyticsEngineDataPoint[]) => void;
 }
 
+type R2ObjectBodyLike = {
+    text: () => Promise<string>;
+};
+
+type R2BucketLike = {
+    get: (key: string) => Promise<R2ObjectBodyLike | null>;
+    head: (key: string) => Promise<unknown | null>;
+    put: (key: string, value: string, options?: { httpMetadata?: { contentType?: string } }) => Promise<unknown>;
+    delete: (key: string) => Promise<void>;
+    list: (options?: { prefix?: string; cursor?: string }) => Promise<{
+        objects: Array<{ key: string }>;
+        truncated: boolean;
+        cursor?: string;
+    }>;
+};
+
 type CloudflareBindings = {
     DB: D1Database;
+    // R2 bucket holding channel/token/settings config (see src/storage/r2-config.ts)
+    CONFIG_R2: R2BucketLike;
     ASSETS: Fetcher;
     ADMIN_TOKEN: string;
     CF_API_TOKEN?: string;

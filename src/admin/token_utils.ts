@@ -6,6 +6,7 @@ import {
 } from "../billing";
 import { CONSTANTS } from "../constants";
 import { getJsonSetting } from "../utils";
+import { getTokenRow } from "../storage/r2-config";
 
 type UsageCostResult = {
     totalCost: number;
@@ -66,7 +67,8 @@ const normalizeTokenUsage = (value: unknown): number => {
 };
 
 const hasPositivePricingValue = (value: unknown): boolean => {
-    return typeof value === "number" && Number.isFinite(value) && value > 0;
+    const parsed = typeof value === "string" ? Number(value) : value;
+    return typeof parsed === "number" && Number.isFinite(parsed) && parsed > 0;
 };
 
 const pricingRequiresQuota = (pricing: ModelPricing | null): boolean => {
@@ -105,29 +107,32 @@ const findPricingInMap = (
 export const TokenUtils = {
     async updateUsage(c: Context<HonoCustomType>, key: string, usageAmount: number): Promise<boolean> {
         try {
-            // 原子条件扣费：未超配额才累加，避免并发请求把 usage 打到配额以下（负余额）
-            const result = await c.env.DB.prepare(
-                `UPDATE api_token
-                 SET usage = usage + ?, updated_at = datetime('now')
-                 WHERE key = ?
-                   AND (json_extract(value, '$.total_quota') = -1
-                        OR usage + ? <= json_extract(value, '$.total_quota'))`
-            ).bind(usageAmount, key, usageAmount).run();
-
-            if (result.meta?.changes && result.meta.changes > 0) {
-                return true;
+            // Token config (incl. total_quota) lives in R2; the usage counter
+            // lives in D1 so the increment stays atomic under concurrency.
+            const tokenRow = await getTokenRow(c, key);
+            if (!tokenRow) {
+                return false;
+            }
+            try {
+                JSON.parse(tokenRow.value) as ApiTokenData;
+            } catch {
+                return false;
             }
 
-            // 超出配额：把 usage 顶到上限，确保后续请求被预检拦截
             await c.env.DB.prepare(
-                `UPDATE api_token
-                 SET usage = json_extract(value, '$.total_quota'), updated_at = datetime('now')
-                 WHERE key = ?
-                   AND json_extract(value, '$.total_quota') != -1
-                   AND usage < json_extract(value, '$.total_quota')`
+                `INSERT OR IGNORE INTO api_token_usage (key, usage) VALUES (?, 0)`
             ).bind(key).run();
 
-            return false;
+            // Always record the actual delivered cost (usage may exceed
+            // quota; the precheck then blocks the next request). Rejecting
+            // the excess charge wrote off delivered usage for free.
+            const result = await c.env.DB.prepare(
+                `UPDATE api_token_usage
+                 SET usage = usage + ?, updated_at = datetime('now')
+                 WHERE key = ?`
+            ).bind(Math.max(0, Math.round(usageAmount)), key).run();
+
+            return Boolean(result.meta?.changes && result.meta.changes > 0);
         } catch (error) {
             console.error('Error updating token usage:', error);
             return false;
@@ -140,9 +145,10 @@ export const TokenUtils = {
         // 可传入提前读取的全局定价映射，避免循环内 N+1 查询
         globalPricing: Record<string, ModelPricing> | null | undefined = undefined
     ): Promise<ModelPricing | null> {
-        // Check channel-specific pricing first
+        // Check channel-specific pricing first. An empty/zero entry is
+        // treated as absent so it cannot shadow global paid pricing.
         const channelPricing = findPricingInMap(channelConfig?.model_pricing, model);
-        if (channelPricing) {
+        if (channelPricing && (pricingRequiresQuota(channelPricing) || channelPricing.billingMode)) {
             return channelPricing;
         }
 
@@ -175,9 +181,13 @@ export const TokenUtils = {
         c: Context<HonoCustomType>,
         model: string,
         targetChannelConfig: ChannelConfig,
-        usage: Usage
+        usage: Usage,
+        fallbackModel?: string
     ): Promise<UsageCostResult> {
-        const pricing = await this.getPricing(c, model, targetChannelConfig);
+        let pricing = await this.getPricing(c, model, targetChannelConfig);
+        if (!pricing && fallbackModel && fallbackModel !== model) {
+            pricing = await this.getPricing(c, fallbackModel, targetChannelConfig);
+        }
         const hasTokens = usage.prompt_tokens != null && usage.completion_tokens != null;
         const billingMode = normalizeBillingMode(pricing?.billingMode);
         const hasVisiblePricing = Boolean(pricing?.input || pricing?.output || pricing?.cache);
@@ -258,30 +268,24 @@ export const TokenUtils = {
         model: string,
         targetChannelKey: string,
         targetChannelConfig: ChannelConfig,
-        usage: Usage
+        usage: Usage,
+        fallbackModel?: string
     ): Promise<UsageCostResult> {
-        console.log("Usage data:", usage);
-
-        const costResult = await this.calculateUsageCost(c, model, targetChannelConfig, usage);
+        const costResult = await this.calculateUsageCost(c, model, targetChannelConfig, usage, fallbackModel);
 
         if (costResult.hasPricing) {
             const applied = await this.updateUsage(c, apiKey, costResult.totalCost);
 
-            const maskedApiKey = apiKey.length < 3 ? '*'.repeat(apiKey.length) : (
-                apiKey.slice(0, apiKey.length / 3)
-                + '*'.repeat(apiKey.length / 3)
-                + apiKey.slice((2 * apiKey.length) / 3)
-            );
-
+            // Never log any part of the raw token key.
             if (!applied) {
                 costResult.quotaExceeded = true;
                 console.warn(
-                    `Quota exceeded for token, usage charge not applied: ${maskedApiKey}, `
+                    `Quota exceeded for token, usage charge not applied, `
                     + `Model: ${model}, Cost: ${costResult.totalCost}`
                 );
             } else {
                 console.log(
-                    `Model: ${model}, Channel: ${targetChannelKey}, apiKey: ${maskedApiKey}, `
+                    `Model: ${model}, Channel: ${targetChannelKey}, `
                     + `Cost: ${costResult.totalCost} (request: ${costResult.requestCost}, `
                     + `input: ${costResult.inputCost}, cache: ${costResult.cacheCost}, `
                     + `output: ${costResult.outputCost})`

@@ -1,5 +1,5 @@
 import { Context } from "hono"
-import { estimateTokensFromText } from "./usage-utils"
+import { estimateTokensFromText, estimateUsageFromBodies } from "./usage-utils"
 
 const AUDIO_OUTPUT_TOKENS_PER_MINUTE = 1250
 const TEXT_TOKENS_PER_CHAR = 0.25
@@ -58,24 +58,37 @@ export const checkoutUsageData = async (
             const contentType = response.headers.get("content-type") || ""
             if (contentType.startsWith("audio/")) {
                 const estimatedUsage = estimateAudioSpeechUsage(requestBody)
-                if (!estimatedUsage) return
-                await saveUsage(estimatedUsage)
+                await saveUsage(estimatedUsage ?? { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 })
                 return
             }
 
             if (!contentType.includes("application/json")) {
+                // Successful non-JSON response (e.g. plain text): still count
+                // the request so dashboard totals are not silently short.
+                const estimated = estimateUsageFromBodies(requestBody, undefined, "")
+                await saveUsage(estimated ?? { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 })
                 return
             }
 
             const res = await response.clone().json() as OpenAIResponse
-            if (!res.usage) return;
-            await saveUsage(res.usage)
+            if (!res.usage) {
+                // Upstream omitted usage: estimate instead of dropping the
+                // successful request from stats/quota entirely.
+                const estimated = estimateUsageFromBodies(requestBody, res)
+                await saveUsage(estimated ?? { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 })
+                return
+            }
+            await saveUsage(normalizeChatUsage(res.usage))
             return
         }
 
         const res = response
-        if (!res.usage) return;
-        await saveUsage(res.usage)
+        if (!res.usage) {
+            const estimated = estimateUsageFromBodies(requestBody, res)
+            await saveUsage(estimated ?? { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 })
+            return
+        }
+        await saveUsage(normalizeChatUsage(res.usage))
     } catch (error) {
         console.error("Error logging usage data:", error)
     }
@@ -100,6 +113,25 @@ type ChatStreamChunk = OpenAIResponse & {
 }
 
 const encoder = new TextEncoder()
+
+/** Extract cached tokens from chat usage details; prompt_tokens excludes them. */
+export const normalizeChatUsage = (usage: any): Usage => {
+    const cached = Number(
+        usage?.prompt_tokens_details?.cached_tokens
+        ?? usage?.input_tokens_details?.cached_tokens
+        ?? usage?.cached_tokens
+        ?? 0
+    ) || 0;
+    const prompt = Number(usage?.prompt_tokens ?? usage?.input_tokens ?? 0) || 0;
+    const completion = Number(usage?.completion_tokens ?? usage?.output_tokens ?? 0) || 0;
+    const uncachedPrompt = cached > 0 ? Math.max(0, prompt - cached) : prompt;
+    return {
+        prompt_tokens: uncachedPrompt,
+        completion_tokens: completion,
+        cached_tokens: cached > 0 ? cached : undefined,
+        total_tokens: Number(usage?.total_tokens) || (uncachedPrompt + cached + completion),
+    };
+}
 
 export const processStreamData = async (
     lines: string[],
@@ -134,7 +166,7 @@ export const processStreamData = async (
             if (typeof res.usage?.prompt_tokens === "number" && Number.isFinite(res.usage.prompt_tokens)
                 && typeof res.usage.completion_tokens === "number" && Number.isFinite(res.usage.completion_tokens)) {
                 state.saved = true
-                await saveUsage(res.usage)
+                await saveUsage(normalizeChatUsage(res.usage))
                 break
             }
         } catch (e) {

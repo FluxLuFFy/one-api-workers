@@ -102,8 +102,27 @@ export type UsageLogFilterDimension =
   | 'errorCode'
   | 'errorSummary'
 
+export interface AnalyticsWindowTotals {
+  requests: number
+  successes: number
+  failures: number
+  successRate: number
+  totalCost: number
+  totalTokens: number
+  promptTokens: number
+  completionTokens: number
+  cachedTokens?: number
+  avgLatencyMs: number
+}
+
 export interface AnalyticsOverviewData {
   range: AnalyticsRange
+  source?: string
+  windows?: {
+    today: AnalyticsWindowTotals
+    last7Days: AnalyticsWindowTotals
+    last30Days: AnalyticsWindowTotals
+  }
   totals: {
     requests: number
     successes: number

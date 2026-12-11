@@ -1,10 +1,26 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="en" class="dark">
   <head>
     <meta charset="UTF-8" />
-    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🤖</text></svg>" />
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%237c6cf0'%3E%3Cpath d='M13 2 4.5 13.5H11L9.5 22 19 10h-6.5L13 2z'/%3E%3C/svg%3E" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="dark light" />
+    <meta name="theme-color" content="#08090a" />
     <title>One API on Workers</title>
+    <script>
+      // Day (light) / Night (dark, default) / Auto (system), applied
+      // before first paint so there is no theme flash on load.
+      try {
+        var savedTheme = localStorage.getItem('theme');
+        var dark = savedTheme === 'light' ? false
+          : savedTheme === 'auto'
+            ? window.matchMedia('(prefers-color-scheme: dark)').matches
+            : true;
+        document.documentElement.classList.toggle('dark', dark);
+        document.documentElement.dataset.themeMode = savedTheme || 'dark';
+        document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
+      } catch (e) { document.documentElement.classList.add('dark'); }
+    </script>
   </head>
   <body>
     <div id="root"></div>
