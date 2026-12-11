@@ -800,6 +800,39 @@ export function Tokens({ createMode = false, editRoute = false }: { createMode?:
                   </div>
                 </CardContent>
               </Card>
+
+              {/* Rate limits, budgets, cache, guardrails */}
+              <Card>
+                <CardContent className="p-5">
+                  <h3 className="font-medium mb-1">Rate limits & budgets</h3>
+                  <p className="text-sm text-muted-foreground mb-4">Leave blank for no limit. Budgets are USD caps checked before each request; alerts POST to your webhook at 80% and 100%.</p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    {([
+                      ["rate_limit_rpm", "Requests / minute (RPM)"],
+                      ["rate_limit_tpm", "Tokens / minute (TPM)"],
+                      ["budget_daily_usd", "Daily budget cap (USD)"],
+                      ["budget_monthly_usd", "Monthly budget cap (USD)"],
+                      ["max_output_tokens", "Max output tokens / request"],
+                    ] as const).map(([field, label]) => (
+                      <label key={field} className="space-y-1.5 text-sm">
+                        <span className="text-muted-foreground">{label}</span>
+                        <Input type="number" min="0" step="any" value={formData[field] ?? ""}
+                          onChange={(e) => setFormData({ ...formData, [field]: e.target.value === "" ? undefined : Number(e.target.value) })} />
+                      </label>
+                    ))}
+                    <label className="space-y-1.5 text-sm">
+                      <span className="text-muted-foreground">Budget alert webhook (https)</span>
+                      <Input value={formData.alert_webhook_url ?? ""} placeholder="https://…"
+                        onChange={(e) => setFormData({ ...formData, alert_webhook_url: e.target.value || undefined })} />
+                    </label>
+                    <label className="flex items-center gap-2 text-sm pt-6">
+                      <Checkbox checked={Boolean(formData.cache_enabled)}
+                        onCheckedChange={(v) => setFormData({ ...formData, cache_enabled: v === true ? true : undefined })} />
+                      <span>Exact response cache for this token</span>
+                    </label>
+                  </div>
+                </CardContent>
+              </Card>
             </>
           ) : (
             <Card>

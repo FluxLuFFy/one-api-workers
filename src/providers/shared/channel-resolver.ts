@@ -5,6 +5,8 @@ import { findChannelModelMapping, getJsonSetting } from "../../utils"
 import { CONSTANTS } from "../../constants"
 import { TokenUtils } from "../../admin/token_utils"
 import { normalizeChannelConfig } from "../../channel-config"
+import { checkBudgets, checkRateLimits, maybeSendBudgetAlerts } from "../../ratelimit"
+import { estimateTokensFromText } from "./usage-utils"
 import {
     buildUsageRequestMetadata,
     hashTokenKey,
@@ -119,6 +121,20 @@ export const resolveChannel = async (
     if (!requestedModel || typeof requestedModel !== "string") {
         await logEarlyFailure({ apiKey, tokenName: earlyTokenName, errorCode: "model_required", errorSummary: "Model is required", status: 400 });
         return c.text("Model is required", 400);
+    }
+
+    // Rate limits + budget caps (per token), OpenAI-style 429/402.
+    {
+        const tokenHashEarly = await hashTokenKey(apiKey);
+        const estPrompt = estimateTokensFromText(JSON.stringify(requestBody.messages || requestBody.input || ""));
+        const rate = await checkRateLimits(c, tokenHashEarly, requestedModel, tokenData, estPrompt);
+        const budget = rate.ok ? await checkBudgets(c, tokenHashEarly, tokenData) : rate;
+        if (!budget.ok) {
+            await logEarlyFailure({ apiKey, tokenName: earlyTokenName, requestedModel, errorCode: budget.code, errorSummary: budget.message, status: budget.status });
+            return c.json({ error: { message: budget.message, type: budget.status === 429 ? "rate_limit_error" : "insufficient_quota", code: budget.code } },
+                budget.status as 429,
+                budget.retryAfter ? { "Retry-After": String(budget.retryAfter) } : undefined);
+        }
     }
 
     const policy = getRoutePolicy(routeId);
@@ -284,6 +300,11 @@ export const resolveChannel = async (
                 writeUsageSuccessEvent(c, usageContext, usage, costResult);
             }
             usageLogState = "done";
+            try {
+                c.executionCtx.waitUntil(
+                    maybeSendBudgetAlerts(c, tokenHash, tokenName, tokenData).catch(() => {})
+                );
+            } catch { /* tests */ }
         } catch (error) {
             // Do not reset to idle: a retry would double-charge / double-log.
             // The upstream request succeeded, so record it (zero cost) once.

@@ -95,10 +95,21 @@ export class TokenUpsertEndpoint extends OpenAPIRoute {
                     && body.total_quota >= 0))) {
             return c.text('Invalid token config: name (string), channel_keys (string[]), total_quota (-1 or nonnegative integer) required', 400);
         }
+        const num = (v: unknown) => typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : undefined;
+        const strList = (v: unknown) => Array.isArray(v) && v.every((x) => typeof x === 'string') && v.length ? v : undefined;
         const normalizedBody: ApiTokenData = {
             name: body.name,
             channel_keys: body.channel_keys,
             total_quota: body.total_quota,
+            rate_limit_rpm: num(body.rate_limit_rpm),
+            rate_limit_tpm: num(body.rate_limit_tpm),
+            budget_daily_usd: num(body.budget_daily_usd),
+            budget_monthly_usd: num(body.budget_monthly_usd),
+            alert_webhook_url: typeof body.alert_webhook_url === 'string' && /^https:\/\//.test(body.alert_webhook_url) ? body.alert_webhook_url : undefined,
+            cache_enabled: body.cache_enabled === true ? true : undefined,
+            max_output_tokens: num(body.max_output_tokens),
+            allowed_models: strList(body.allowed_models),
+            blocked_models: strList(body.blocked_models),
         };
         const { key } = c.req.param();
 
