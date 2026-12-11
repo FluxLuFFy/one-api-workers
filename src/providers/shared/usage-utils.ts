@@ -1,5 +1,7 @@
 export type InputTokensDetails = {
     cached_tokens?: number;
+    cache_creation_tokens?: number;
+    cache_creation_input_tokens?: number;
 }
 
 export type OpenAIResponsesUsage = {
@@ -40,6 +42,12 @@ export const normalizeUsage = (raw?: OpenAIResponsesUsage): Usage | null => {
         raw.input_tokens_details?.cached_tokens ??
         raw.prompt_tokens_details?.cached_tokens ??
         0
+    const creationTokens =
+        raw.input_tokens_details?.cache_creation_tokens ??
+        raw.input_tokens_details?.cache_creation_input_tokens ??
+        raw.prompt_tokens_details?.cache_creation_tokens ??
+        raw.prompt_tokens_details?.cache_creation_input_tokens ??
+        0
 
     const rawInputTokens = raw.prompt_tokens ?? raw.input_tokens ?? 0
 
@@ -61,6 +69,7 @@ export const normalizeUsage = (raw?: OpenAIResponsesUsage): Usage | null => {
         completion_tokens: completionTokens,
         total_tokens: totalTokens,
         cached_tokens: cachedTokens > 0 ? cachedTokens : undefined,
+        cache_creation_tokens: creationTokens > 0 ? creationTokens : undefined,
     }
 }
 

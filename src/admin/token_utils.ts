@@ -1,6 +1,7 @@
 import { Context } from "hono";
 
 import {
+    calculateCacheSavingsRaw,
     calculateRequestCostRaw,
     calculateTokenRateCostRaw,
 } from "../billing";
@@ -8,12 +9,15 @@ import { CONSTANTS } from "../constants";
 import { getJsonSetting } from "../utils";
 import { getTokenRow } from "../storage/r2-config";
 
-type UsageCostResult = {
+export type UsageCostResult = {
     totalCost: number;
     requestCost: number;
     inputCost: number;
     outputCost: number;
     cacheCost: number;
+    cacheCreationCost: number;
+    cacheSavings: number;
+    pricingSource: "manual" | "channel" | "auto" | "none";
     hasPricing: boolean;
     // 扣费时已超出配额，本次用量未入账（usage 已顶到配额上限）
     quotaExceeded?: boolean;
@@ -79,7 +83,8 @@ const pricingRequiresQuota = (pricing: ModelPricing | null): boolean => {
     return hasPositivePricingValue(pricing.request)
         || hasPositivePricingValue(pricing.input)
         || hasPositivePricingValue(pricing.output)
-        || hasPositivePricingValue(pricing.cache);
+        || hasPositivePricingValue(pricing.cache)
+        || hasPositivePricingValue(pricing.cacheCreation);
 };
 
 // 从定价映射中查找模型定价，键名匹配大小写不敏感
@@ -145,17 +150,24 @@ export const TokenUtils = {
         // 可传入提前读取的全局定价映射，避免循环内 N+1 查询
         globalPricing: Record<string, ModelPricing> | null | undefined = undefined
     ): Promise<ModelPricing | null> {
-        // Check channel-specific pricing first. An empty/zero entry is
-        // treated as absent so it cannot shadow global paid pricing.
+        const resolved = await this.getPricingWithSource(c, model, channelConfig, globalPricing);
+        return resolved?.pricing ?? null;
+    },
+    async getPricingWithSource(
+        c: Context<HonoCustomType>,
+        model: string,
+        channelConfig: ChannelConfig,
+        globalPricing: Record<string, ModelPricing> | null | undefined = undefined
+    ): Promise<{ pricing: ModelPricing; source: "manual" | "channel" | "auto" } | null> {
         const channelPricing = findPricingInMap(channelConfig?.model_pricing, model);
         if (channelPricing && (pricingRequiresQuota(channelPricing) || channelPricing.billingMode)) {
-            return channelPricing;
+            return { pricing: channelPricing, source: "channel" };
         }
-
-        // Fallback to global pricing
         const globalPricingMap = globalPricing
             ?? await getJsonSetting<Record<string, ModelPricing>>(c, CONSTANTS.MODEL_PRICING_KEY);
-        return findPricingInMap(globalPricingMap, model);
+        const global = findPricingInMap(globalPricingMap, model);
+        if (!global) return null;
+        return { pricing: global, source: global.source === "auto" ? "auto" : "manual" };
     },
     normalizeQuota(value: unknown): number {
         return normalizeTokenQuota(value);
@@ -184,81 +196,60 @@ export const TokenUtils = {
         usage: Usage,
         fallbackModel?: string
     ): Promise<UsageCostResult> {
-        let pricing = await this.getPricing(c, model, targetChannelConfig);
-        if (!pricing && fallbackModel && fallbackModel !== model) {
-            pricing = await this.getPricing(c, fallbackModel, targetChannelConfig);
+        let resolved = await this.getPricingWithSource(c, model, targetChannelConfig);
+        if (!resolved && fallbackModel && fallbackModel !== model) {
+            resolved = await this.getPricingWithSource(c, fallbackModel, targetChannelConfig);
         }
-        const hasTokens = usage.prompt_tokens != null && usage.completion_tokens != null;
-        const billingMode = normalizeBillingMode(pricing?.billingMode);
-        const hasVisiblePricing = Boolean(pricing?.input || pricing?.output || pricing?.cache);
-        const isLegacyRequestOnly = !billingMode && !hasVisiblePricing && Boolean(pricing?.request);
-        const requestCost = billingMode
-            ? 0
-            : calculateRequestCostRaw(pricing?.request || 0);
+        const pricing = resolved?.pricing ?? null;
+        const pricingSource = resolved?.source ?? "none";
+        const empty = {
+            totalCost: 0, requestCost: 0, inputCost: 0, outputCost: 0,
+            cacheCost: 0, cacheCreationCost: 0, cacheSavings: 0,
+            pricingSource, hasPricing: false,
+        } as UsageCostResult;
+        if (!pricing) return empty;
 
-        if (!pricing) {
-            return {
-                totalCost: 0,
-                requestCost,
-                inputCost: 0,
-                outputCost: 0,
-                cacheCost: 0,
-                hasPricing: false,
-            };
-        }
+        const billingMode = normalizeBillingMode(pricing.billingMode);
+        const hasVisiblePricing = Boolean(pricing.input || pricing.output || pricing.cache || pricing.cacheCreation);
+        const isLegacyRequestOnly = !billingMode && !hasVisiblePricing && Boolean(pricing.request);
+        const hasTokens = usage.prompt_tokens != null && usage.completion_tokens != null;
+        const cachedTokens = Math.max(0, usage.cached_tokens || 0);
+        const creationTokens = Math.max(0, usage.cache_creation_tokens || 0);
 
         if (billingMode === "request" || isLegacyRequestOnly) {
-            const inputCost = isLegacyRequestOnly
-                ? calculateFixedCostRaw(pricing.request)
-                : calculateFixedCostRaw(pricing.input);
-            const outputCost = isLegacyRequestOnly
-                ? 0
-                : calculateFixedCostRaw(pricing.output);
-            const cacheCost = !isLegacyRequestOnly && usage.cached_tokens && usage.cached_tokens > 0
-                ? calculateFixedCostRaw(pricing.cache)
-                : 0;
-            const totalCost = inputCost + outputCost + cacheCost;
-
+            // USD per request. input = base fee; cache/cacheCreation are
+            // extra fixed fees charged only when those tokens occurred.
+            const inputCost = calculateFixedCostRaw(isLegacyRequestOnly ? pricing.request : pricing.input);
+            const outputCost = isLegacyRequestOnly ? 0 : calculateFixedCostRaw(pricing.output);
+            const cacheCost = !isLegacyRequestOnly && cachedTokens > 0 ? calculateFixedCostRaw(pricing.cache) : 0;
+            const cacheCreationCost = !isLegacyRequestOnly && creationTokens > 0 ? calculateFixedCostRaw(pricing.cacheCreation) : 0;
             return {
-                totalCost,
-                requestCost: 0,
-                inputCost,
-                outputCost,
-                cacheCost,
+                ...empty,
+                totalCost: inputCost + outputCost + cacheCost + cacheCreationCost,
+                inputCost, outputCost, cacheCost, cacheCreationCost,
                 hasPricing: true,
             };
         }
 
-        if (!hasTokens && requestCost <= 0) {
-            return {
-                totalCost: 0,
-                requestCost,
-                inputCost: 0,
-                outputCost: 0,
-                cacheCost: 0,
-                hasPricing: false,
-            };
-        }
-
-        const inputCost = hasTokens
-            ? calculateTokenRateCostRaw(usage.prompt_tokens!, pricing.input)
+        if (!hasTokens) return empty;
+        // prompt_tokens is uncached input (normalizers exclude cached read;
+        // Claude creation is separate). Never charge cached at input rate.
+        const inputCost = calculateTokenRateCostRaw(usage.prompt_tokens!, pricing.input);
+        const outputCost = calculateTokenRateCostRaw(usage.completion_tokens!, pricing.output);
+        const cacheCost = cachedTokens > 0
+            ? calculateTokenRateCostRaw(cachedTokens, pricing.cache ?? pricing.input)
             : 0;
-        const outputCost = hasTokens
-            ? calculateTokenRateCostRaw(usage.completion_tokens!, pricing.output)
+        const cacheCreationCost = creationTokens > 0
+            ? calculateTokenRateCostRaw(creationTokens, pricing.cacheCreation ?? pricing.input)
             : 0;
-
-        let cacheCost = 0;
-        if (hasTokens && usage.cached_tokens && usage.cached_tokens > 0 && pricing.cache) {
-            cacheCost = calculateTokenRateCostRaw(usage.cached_tokens, pricing.cache);
-        }
-
+        const cacheSavings = cachedTokens > 0 && pricing.cache
+            ? calculateCacheSavingsRaw(cachedTokens, pricing.input, pricing.cache)
+            : 0;
         return {
-            totalCost: inputCost + outputCost + cacheCost + requestCost,
-            requestCost,
-            inputCost,
-            outputCost,
-            cacheCost,
-            hasPricing: true,
+            ...empty,
+            totalCost: inputCost + outputCost + cacheCost + cacheCreationCost,
+            inputCost, outputCost, cacheCost, cacheCreationCost, cacheSavings,
+            hasPricing: hasVisiblePricing,
         };
     },
 

@@ -37,8 +37,20 @@ export const calculateTokenRateCostRaw = (tokens: unknown, rate: unknown): numbe
     return normalizeRawBillingAmount(toFiniteNumber(tokens) * toFiniteNumber(rate) * LEGACY_TO_RAW_FACTOR);
 };
 
+// Request-mode prices are USD per request (canonical). Raw = USD * 1e9.
 export const calculateRequestCostRaw = (value: unknown): number => {
-    return legacyBillingAmountToRaw(value);
+    return normalizeRawBillingAmount(toFiniteNumber(value) * BILLING_RAW_SCALE);
+};
+
+// Volume prices are USD per 1M tokens: raw = tokens * rate / 1e6 * 1e9.
+export const calculateCacheSavingsRaw = (
+    cachedTokens: unknown,
+    inputRate: unknown,
+    cacheRate: unknown
+): number => {
+    const saved = toFiniteNumber(cachedTokens)
+        * Math.max(0, toFiniteNumber(inputRate) - toFiniteNumber(cacheRate));
+    return normalizeRawBillingAmount(saved * LEGACY_TO_RAW_FACTOR);
 };
 
 export const normalizeBillingDisplayDecimals = (value: unknown): number => {

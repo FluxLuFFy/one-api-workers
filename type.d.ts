@@ -94,7 +94,8 @@ type ChannelConfig = {
     type: ChannelType;
     endpoint: string;
     enabled?: boolean;
-    weight?: number;
+    weight?: number; // priority tier P0-P5, higher tried first
+    traffic_weight?: number; // weighted share within same priority tier
     api_key?: string;
     api_keys?: string[];
     auto_retry?: boolean;
@@ -118,6 +119,7 @@ type Usage = {
     completion_tokens?: number,
     total_tokens?: number,
     cached_tokens?: number,
+    cache_creation_tokens?: number,
 }
 
 type oawKeyPayload = {
@@ -133,11 +135,15 @@ type CommonResponse = {
 
 type PricingBillingMode = "volume" | "request";
 
+// Canonical units: volume prices are USD per 1M tokens; request-mode
+// prices are USD per request. Raw quota units (1e9 = $1) stay internal.
 type ModelPricing = {
     billingMode?: PricingBillingMode;
     input?: number;
     output?: number;
-    cache?: number;
+    cache?: number; // cache-read price, USD / 1M tokens
+    cacheCreation?: number; // cache-write price, USD / 1M tokens
+    source?: "manual" | "auto";
     // 兼容旧版独立按次收费配置
     request?: number;
 }
@@ -167,6 +173,15 @@ type ApiTokenData = {
     name: string;
     channel_keys: string[];
     total_quota: number; // 原始计费单位整数，-1 表示无限额度
+    rate_limit_rpm?: number;
+    rate_limit_tpm?: number;
+    budget_daily_usd?: number;
+    budget_monthly_usd?: number;
+    alert_webhook_url?: string;
+    cache_enabled?: boolean;
+    max_output_tokens?: number;
+    allowed_models?: string[];
+    blocked_models?: string[];
 }
 
 type RequestTrackingState = {

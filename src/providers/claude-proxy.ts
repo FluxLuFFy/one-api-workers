@@ -93,12 +93,14 @@ const claudeUsageToUsage = (usage: {
     cache_creation_input_tokens?: number;
 }): Usage => {
     const cached = usage.cache_read_input_tokens || 0;
-    const prompt = (usage.input_tokens || 0) + (usage.cache_creation_input_tokens || 0);
+    const creation = usage.cache_creation_input_tokens || 0;
+    const prompt = usage.input_tokens || 0;
     return {
         prompt_tokens: prompt,
         completion_tokens: usage.output_tokens || 0,
         cached_tokens: cached > 0 ? cached : undefined,
-        total_tokens: prompt + cached + (usage.output_tokens || 0),
+        cache_creation_tokens: creation > 0 ? creation : undefined,
+        total_tokens: prompt + cached + creation + (usage.output_tokens || 0),
     };
 };
 
@@ -142,7 +144,7 @@ const checkoutUsageData = async (
  */
 const processStreamData = async (
     lines: string[],
-    usageAccumulator: { input_tokens: number; output_tokens: number; cached_tokens: number },
+    usageAccumulator: { input_tokens: number; output_tokens: number; cached_tokens: number; cache_creation_tokens: number },
     usageSaved: { value: boolean },
     saveUsage: (usage: Usage) => Promise<void>
 ): Promise<void> => {
@@ -163,8 +165,8 @@ const processStreamData = async (
 
             // Extract input tokens from message_start event
             if (event.type === "message_start" && event.message?.usage) {
-                usageAccumulator.input_tokens = event.message.usage.input_tokens
-                    + (event.message.usage.cache_creation_input_tokens || 0)
+                usageAccumulator.input_tokens = event.message.usage.input_tokens || 0
+                usageAccumulator.cache_creation_tokens = event.message.usage.cache_creation_input_tokens || 0
                 usageAccumulator.cached_tokens = event.message.usage.cache_read_input_tokens || 0
             }
 
@@ -191,7 +193,8 @@ const processStreamData = async (
                         prompt_tokens: usageAccumulator.input_tokens,
                         completion_tokens: usageAccumulator.output_tokens,
                         cached_tokens: usageAccumulator.cached_tokens > 0 ? usageAccumulator.cached_tokens : undefined,
-                        total_tokens: usageAccumulator.input_tokens + usageAccumulator.cached_tokens + usageAccumulator.output_tokens,
+                        cache_creation_tokens: usageAccumulator.cache_creation_tokens > 0 ? usageAccumulator.cache_creation_tokens : undefined,
+                        total_tokens: usageAccumulator.input_tokens + usageAccumulator.cached_tokens + usageAccumulator.cache_creation_tokens + usageAccumulator.output_tokens,
                     }
                     await saveUsage(usage)
                     usageSaved.value = true
@@ -229,6 +232,7 @@ const handleStreamResponse = async (
             input_tokens: 0,
             output_tokens: 0,
             cached_tokens: 0,
+            cache_creation_tokens: 0,
         }
         const usageSaved = { value: false }
 
@@ -257,7 +261,8 @@ const handleStreamResponse = async (
                 prompt_tokens: usageAccumulator.input_tokens,
                 completion_tokens: usageAccumulator.output_tokens,
                 cached_tokens: usageAccumulator.cached_tokens > 0 ? usageAccumulator.cached_tokens : undefined,
-                total_tokens: usageAccumulator.input_tokens + usageAccumulator.cached_tokens + usageAccumulator.output_tokens,
+                cache_creation_tokens: usageAccumulator.cache_creation_tokens > 0 ? usageAccumulator.cache_creation_tokens : undefined,
+                total_tokens: usageAccumulator.input_tokens + usageAccumulator.cached_tokens + usageAccumulator.cache_creation_tokens + usageAccumulator.output_tokens,
             })
             usageSaved.value = true
         }

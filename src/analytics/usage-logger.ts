@@ -39,6 +39,13 @@ CREATE TABLE IF NOT EXISTS request_logs (
     total_tokens INTEGER NOT NULL DEFAULT 0,
     total_cost INTEGER NOT NULL DEFAULT 0,
     cache_cost INTEGER NOT NULL DEFAULT 0,
+    cache_creation_tokens INTEGER NOT NULL DEFAULT 0,
+    input_cost INTEGER NOT NULL DEFAULT 0,
+    output_cost INTEGER NOT NULL DEFAULT 0,
+    cache_creation_cost INTEGER NOT NULL DEFAULT 0,
+    cache_savings INTEGER NOT NULL DEFAULT 0,
+    pricing_source TEXT NOT NULL DEFAULT 'none',
+    cache_hit INTEGER NOT NULL DEFAULT 0,
     latency_ms INTEGER NOT NULL DEFAULT 0,
     retry_count INTEGER NOT NULL DEFAULT 0,
     upstream_status INTEGER NOT NULL DEFAULT 0,
@@ -57,6 +64,19 @@ export const ensureRequestLogsTable = async (c: Context<HonoCustomType>): Promis
             const statements = REQUEST_LOGS_SCHEMA.split(";").map((q) => q.trim()).filter(Boolean);
             for (const statement of statements) {
                 await c.env.DB.prepare(statement).run();
+            }
+            // Additive migrations for pre-existing tables.
+            for (const col of [
+                "cache_creation_tokens INTEGER NOT NULL DEFAULT 0",
+                "input_cost INTEGER NOT NULL DEFAULT 0",
+                "output_cost INTEGER NOT NULL DEFAULT 0",
+                "cache_creation_cost INTEGER NOT NULL DEFAULT 0",
+                "cache_savings INTEGER NOT NULL DEFAULT 0",
+                "pricing_source TEXT NOT NULL DEFAULT 'none'",
+                "cache_hit INTEGER NOT NULL DEFAULT 0",
+            ]) {
+                try { await c.env.DB.prepare(`ALTER TABLE request_logs ADD COLUMN ${col}`).run(); }
+                catch { /* column already exists */ }
             }
         })().catch((error) => {
             requestLogsReadyPromise = null;
@@ -93,8 +113,10 @@ const insertRequestLog = async (
             status_family, request_id, trace_id, client_ip, user_agent, country,
             region, city, colo, timezone, error_summary, prompt_tokens,
             completion_tokens, cached_tokens, total_tokens, total_cost, cache_cost,
-            latency_ms, retry_count, upstream_status, success
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+            latency_ms, retry_count, upstream_status, success,
+            cache_creation_tokens, input_cost, output_cost, cache_creation_cost,
+            cache_savings, pricing_source, cache_hit
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     ).bind(
         Date.now(),
         normalizeDimension(context.routeId),
@@ -127,7 +149,14 @@ const insertRequestLog = async (
         Math.max(0, Date.now() - context.startedAt),
         Math.max(0, Math.round(safeNumber(context.trackingState.retryCount))),
         upstreamStatus,
-        result === "success" ? 1 : 0
+        result === "success" ? 1 : 0,
+        Math.max(0, Math.round(safeNumber(usage.cache_creation_tokens))),
+        Math.max(0, Math.round(safeNumber(costResult.inputCost))),
+        Math.max(0, Math.round(safeNumber(costResult.outputCost))),
+        Math.max(0, Math.round(safeNumber(costResult.cacheCreationCost))),
+        Math.max(0, Math.round(safeNumber(costResult.cacheSavings))),
+        normalizeDimension(costResult.pricingSource || "none"),
+        costResult.cacheHit ? 1 : 0
     ).run();
 
     // Opportunistic retention prune (~1% of writes): keep 90 days.
@@ -180,9 +209,15 @@ export type UsageLogContext = {
     trackingState: RequestTrackingState;
 }
 
-type UsageCostResult = {
+export type UsageCostResult = {
     totalCost: number;
     cacheCost: number;
+    inputCost?: number;
+    outputCost?: number;
+    cacheCreationCost?: number;
+    cacheSavings?: number;
+    pricingSource?: string;
+    cacheHit?: boolean;
 }
 
 type FailureLogParams = {

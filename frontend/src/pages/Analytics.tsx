@@ -17,7 +17,7 @@ import { useBillingConfig } from "@/hooks/use-billing-config";
 import { readScopedCache, writeScopedCache } from "@/lib/local-cache";
 import { cn, formatCompactNumber, formatCurrency } from "@/lib/utils";
 import { Activity, CircleDollarSign, Clock3, Cpu, DatabaseZap, Key, Link as LinkIcon, RefreshCw, ShieldCheck } from "lucide-react";
-import { QuickStartPanel, GATEWAY_BASE_URL } from "@/components/QuickStartPanel";
+import { GATEWAY_BASE_URL } from "@/components/QuickStartPanel";
 import { CopyButton } from "@/components/ui/copy-button";
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -330,7 +330,6 @@ export function Analytics() {
           </Card>
         </div>
 
-        <QuickStartPanel models={inventory.models} />
 
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-5">
           <Card className="border-0">
@@ -387,6 +386,21 @@ export function Analytics() {
               <Clock3 className="h-4 w-4 text-slate-500" />
             </CardContent>
           </Card>
+        </div>
+
+        <div className="grid grid-cols-2 gap-4 xl:grid-cols-4">
+          <Card className="border-0"><CardHeader className="pb-2"><CardDescription>Cost split (input / output)</CardDescription>
+            <CardTitle className="text-2xl">{formatCurrency(overview?.totals.inputCost || 0, displayDecimals)} / {formatCurrency(overview?.totals.outputCost || 0, displayDecimals)}</CardTitle></CardHeader>
+            <CardContent className="text-sm text-muted-foreground">Total {formatCurrency(overview?.totals.totalCost || 0, displayDecimals)}</CardContent></Card>
+          <Card className="border-0"><CardHeader className="pb-2"><CardDescription>Cached tokens</CardDescription>
+            <CardTitle className="text-2xl">{formatCompactNumber(overview?.totals.cachedTokens || 0)}</CardTitle></CardHeader>
+            <CardContent className="text-sm text-muted-foreground">{formatPercent(overview?.totals.cacheHitRate || 0)} of input · write {formatCompactNumber(overview?.totals.cacheCreationTokens || 0)}</CardContent></Card>
+          <Card className="border-0"><CardHeader className="pb-2"><CardDescription>Cache cost / saved</CardDescription>
+            <CardTitle className="text-2xl">{formatCurrency((overview?.totals.cacheCost || 0) + (overview?.totals.cacheCreationCost || 0), displayDecimals)}</CardTitle></CardHeader>
+            <CardContent className="text-sm text-muted-foreground">Saved by cache {formatCurrency(overview?.totals.cacheSavings || 0, displayDecimals)} · {formatCompactNumber(overview?.totals.cacheHits || 0)} response-cache hits</CardContent></Card>
+          <Card className="border-0"><CardHeader className="pb-2"><CardDescription>Unpriced requests</CardDescription>
+            <CardTitle className="text-2xl">{formatCompactNumber(overview?.totals.unpricedRequests || 0)}</CardTitle></CardHeader>
+            <CardContent className="text-sm text-muted-foreground">{(overview?.totals.unpricedRequests || 0) > 0 ? "Set model prices in Pricing — these cost $0" : "All successful requests priced"}</CardContent></Card>
         </div>
 
         {overview?.windows && (

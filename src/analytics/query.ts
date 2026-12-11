@@ -135,6 +135,15 @@ type Totals = {
     promptTokens: number;
     completionTokens: number;
     cachedTokens: number;
+    cacheCreationTokens: number;
+    inputCost: number;
+    outputCost: number;
+    cacheCost: number;
+    cacheCreationCost: number;
+    cacheSavings: number;
+    cacheHitRate: number;
+    cacheHits: number;
+    unpricedRequests: number;
     avgLatencyMs: number;
 };
 
@@ -146,6 +155,14 @@ const TOTALS_SELECT = `
     COALESCE(SUM(prompt_tokens), 0) AS prompt_tokens,
     COALESCE(SUM(completion_tokens), 0) AS completion_tokens,
     COALESCE(SUM(cached_tokens), 0) AS cached_tokens,
+    COALESCE(SUM(cache_creation_tokens), 0) AS cache_creation_tokens,
+    COALESCE(SUM(input_cost), 0) AS input_cost,
+    COALESCE(SUM(output_cost), 0) AS output_cost,
+    COALESCE(SUM(cache_cost), 0) AS cache_cost,
+    COALESCE(SUM(cache_creation_cost), 0) AS cache_creation_cost,
+    COALESCE(SUM(cache_savings), 0) AS cache_savings,
+    COALESCE(SUM(cache_hit), 0) AS cache_hits,
+    COALESCE(SUM(CASE WHEN success=1 AND pricing_source='none' THEN 1 ELSE 0 END), 0) AS unpriced_requests,
     COALESCE(AVG(latency_ms), 0) AS avg_latency_ms
 `;
 
@@ -162,6 +179,15 @@ const rowToTotals = (row: Record<string, unknown> | undefined): Totals => {
         promptTokens: toNumber(row?.prompt_tokens),
         completionTokens: toNumber(row?.completion_tokens),
         cachedTokens: toNumber(row?.cached_tokens),
+        cacheCreationTokens: toNumber(row?.cache_creation_tokens),
+        inputCost: toNumber(row?.input_cost),
+        outputCost: toNumber(row?.output_cost),
+        cacheCost: toNumber(row?.cache_cost),
+        cacheCreationCost: toNumber(row?.cache_creation_cost),
+        cacheSavings: toNumber(row?.cache_savings),
+        cacheHits: toNumber(row?.cache_hits),
+        unpricedRequests: toNumber(row?.unpriced_requests),
+        cacheHitRate: (() => { const p=toNumber(row?.prompt_tokens), ch=toNumber(row?.cached_tokens); return (p+ch)>0 ? ch/(p+ch) : 0; })(),
         avgLatencyMs: toNumber(row?.avg_latency_ms),
     };
 };
@@ -182,7 +208,8 @@ const EVENT_SELECT = `
     request_id, trace_id, client_ip, user_agent, country, region, city,
     colo, timezone, error_summary, prompt_tokens, completion_tokens,
     cached_tokens, total_tokens, total_cost, cache_cost, latency_ms,
-    retry_count, upstream_status
+    retry_count, upstream_status, cache_creation_tokens, input_cost,
+    output_cost, cache_creation_cost, cache_savings, pricing_source, cache_hit
 `;
 
 const rowToEvent = (row: Record<string, unknown>) => ({
@@ -216,6 +243,13 @@ const rowToEvent = (row: Record<string, unknown>) => ({
     latencyMs: toNumber(row.latency_ms),
     retryCount: toNumber(row.retry_count),
     upstreamStatus: toNumber(row.upstream_status),
+    cacheCreationTokens: toNumber(row.cache_creation_tokens),
+    inputCost: toNumber(row.input_cost),
+    outputCost: toNumber(row.output_cost),
+    cacheCreationCost: toNumber(row.cache_creation_cost),
+    cacheSavings: toNumber(row.cache_savings),
+    pricingSource: toText(row.pricing_source),
+    cacheHit: toNumber(row.cache_hit) === 1,
 });
 
 export const queryUsageOverview = async (

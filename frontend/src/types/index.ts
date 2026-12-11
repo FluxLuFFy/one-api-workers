@@ -17,6 +17,7 @@ export interface ChannelConfig {
   endpoint: string
   enabled?: boolean
   weight?: number
+  traffic_weight?: number
   api_key?: string
   api_keys?: string[]
   auto_retry?: boolean
@@ -36,7 +37,16 @@ export interface Token {
 export interface TokenConfig {
   name: string
   channel_keys?: string[]
-  total_quota: number // 原始计费单位整数，-1 表示无限额度
+  total_quota: number
+  rate_limit_rpm?: number
+  rate_limit_tpm?: number
+  budget_daily_usd?: number
+  budget_monthly_usd?: number
+  alert_webhook_url?: string
+  cache_enabled?: boolean
+  max_output_tokens?: number
+  allowed_models?: string[]
+  blocked_models?: string[]
 }
 
 export interface BillingConfig {
@@ -75,7 +85,8 @@ export interface PricingModel {
   input?: number
   output?: number
   cache?: number
-  // 兼容旧版独立按次收费配置
+  cacheCreation?: number
+  source?: 'manual' | 'auto'
   request?: number
 }
 
@@ -112,6 +123,15 @@ export interface AnalyticsWindowTotals {
   promptTokens: number
   completionTokens: number
   cachedTokens?: number
+  cacheCreationTokens?: number
+  inputCost?: number
+  outputCost?: number
+  cacheCost?: number
+  cacheCreationCost?: number
+  cacheSavings?: number
+  cacheHitRate?: number
+  cacheHits?: number
+  unpricedRequests?: number
   avgLatencyMs: number
 }
 
@@ -123,17 +143,7 @@ export interface AnalyticsOverviewData {
     last7Days: AnalyticsWindowTotals
     last30Days: AnalyticsWindowTotals
   }
-  totals: {
-    requests: number
-    successes: number
-    failures: number
-    successRate: number
-    totalCost: number
-    totalTokens: number
-    promptTokens: number
-    completionTokens: number
-    avgLatencyMs: number
-  }
+  totals: AnalyticsWindowTotals
 }
 
 export interface AnalyticsTrendPoint {

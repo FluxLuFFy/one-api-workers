@@ -23,13 +23,15 @@ import { useTranslation } from "react-i18next";
 import i18n from "@/i18n";
 
 type EditMode = "cards" | "json";
-type PricingField = "input" | "output" | "cache";
+type PricingField = "input" | "output" | "cache" | "cacheCreation";
 type PricingRow = {
   model: string;
   billingMode: PricingBillingMode;
   input: number;
   output: number;
   cache: number;
+  cacheCreation: number;
+  source?: "manual" | "auto";
   legacyRequest: number;
 };
 type ChannelRef = {
@@ -94,9 +96,10 @@ const normalizePricingEntry = (pricing?: Partial<PricingModel> | null): PricingR
   const input = normalizePricingNumber(pricing?.input, 0);
   const output = normalizePricingNumber(pricing?.output, 0);
   const cache = normalizePricingNumber(pricing?.cache, 0);
+  const cacheCreation = normalizePricingNumber(pricing?.cacheCreation, 0);
   const legacyRequest = normalizePricingNumber(pricing?.request, 0);
   const billingMode = normalizePricingBillingMode(pricing?.billingMode);
-  const hasVisiblePricing = input > 0 || output > 0 || cache > 0;
+  const hasVisiblePricing = input > 0 || output > 0 || cache > 0 || cacheCreation > 0;
 
   if (!billingMode && legacyRequest > 0 && !hasVisiblePricing) {
     return {
@@ -105,6 +108,7 @@ const normalizePricingEntry = (pricing?: Partial<PricingModel> | null): PricingR
       input: legacyRequest,
       output: 0,
       cache: 0,
+      cacheCreation: 0,
       legacyRequest: 0,
     };
   }
@@ -115,6 +119,8 @@ const normalizePricingEntry = (pricing?: Partial<PricingModel> | null): PricingR
     input,
     output,
     cache,
+    cacheCreation,
+    source: pricing?.source,
     legacyRequest: billingMode ? 0 : legacyRequest,
   };
 };
@@ -133,11 +139,12 @@ const sanitizePricingEntry = (pricing: PricingRow): Partial<PricingModel> | null
     input: normalizePricingNumber(pricing.input, 0),
     output: normalizePricingNumber(pricing.output, 0),
     cache: normalizePricingNumber(pricing.cache, 0),
+    cacheCreation: normalizePricingNumber(pricing.cacheCreation, 0),
     legacyRequest: normalizePricingNumber(pricing.legacyRequest, 0),
   };
 
   const filtered: Partial<PricingModel> = {};
-  const hasVisiblePricing = normalized.input > 0 || normalized.output > 0 || normalized.cache > 0;
+  const hasVisiblePricing = normalized.input > 0 || normalized.output > 0 || normalized.cache > 0 || normalized.cacheCreation > 0;
   const shouldPreserveLegacyRequest = normalized.legacyRequest > 0;
   const isRequestMode = normalized.billingMode === "request";
 
@@ -152,6 +159,10 @@ const sanitizePricingEntry = (pricing: PricingRow): Partial<PricingModel> | null
   if (normalized.cache > 0) {
     filtered.cache = normalized.cache;
   }
+  if (normalized.cacheCreation > 0) {
+    filtered.cacheCreation = normalized.cacheCreation;
+  }
+  if (pricing.source) filtered.source = pricing.source;
 
   if (shouldPreserveLegacyRequest) {
     filtered.request = normalized.legacyRequest;
@@ -198,15 +209,17 @@ const createDefaultPricingRow = (model: string, pricing?: Partial<PricingModel> 
     input: normalized.input,
     output: normalized.output,
     cache: normalized.cache,
+    cacheCreation: normalized.cacheCreation,
+    source: normalized.source,
     legacyRequest: normalized.legacyRequest,
   };
 };
 
 const calculateEstimatedPricingCost = (
-  pricing: Pick<PricingRow, "billingMode" | "input" | "output" | "cache">,
+  pricing: Pick<PricingRow, "billingMode" | "input" | "output" | "cache" | "cacheCreation">,
 ): number => {
   if (pricing.billingMode === "request") {
-    return normalizePricingNumber(pricing.input + pricing.output + pricing.cache, 0);
+    return normalizePricingNumber(pricing.input + pricing.output + pricing.cache + pricing.cacheCreation, 0);
   }
 
   const blendedRate =
@@ -217,9 +230,12 @@ const calculateEstimatedPricingCost = (
 };
 
 const formatEstimatedPricingCost = (
-  pricing: Pick<PricingRow, "billingMode" | "input" | "output" | "cache">,
+  pricing: Pick<PricingRow, "billingMode" | "input" | "output" | "cache" | "cacheCreation">,
 ): string => {
-  const estimatedCost = calculateEstimatedPricingCost(pricing).toFixed(PRICING_DECIMALS);
+  const exampleCost = pricing.billingMode === "request"
+    ? calculateEstimatedPricingCost(pricing)
+    : (1000 * pricing.input + 500 * pricing.cache + 500 * pricing.output) / 1_000_000;
+  const estimatedCost = exampleCost.toFixed(PRICING_DECIMALS);
   const unitLabel = pricing.billingMode === "request"
     ? i18n.t('pricing.estimatedCostRequest', { cost: estimatedCost })
     : i18n.t('pricing.estimatedCostVolume', { cost: estimatedCost });
@@ -337,7 +353,7 @@ const buildPricingRows = (
 };
 
 const isCustomPricingRow = (row: PricingRow): boolean => {
-  return row.billingMode === "request" || row.input > 0 || row.output > 0 || row.cache > 0 || row.legacyRequest > 0;
+  return row.billingMode === "request" || row.input > 0 || row.output > 0 || row.cache > 0 || row.cacheCreation > 0 || row.legacyRequest > 0;
 };
 
 type MultiSelectAutocompleteFieldProps = {
@@ -436,9 +452,10 @@ export function Pricing() {
     label: string;
     placeholder: string;
   }> = [
-    { key: "input", label: t('pricing.fieldInput'), placeholder: "0.000000" },
-    { key: "output", label: t('pricing.fieldOutput'), placeholder: "0.000000" },
-    { key: "cache", label: t('pricing.fieldCache'), placeholder: "0.000000" },
+    { key: "input", label: "Input $/1M", placeholder: "0.000000" },
+    { key: "output", label: "Output $/1M", placeholder: "0.000000" },
+    { key: "cache", label: "Cache read $/1M", placeholder: "0.000000" },
+    { key: "cacheCreation", label: "Cache write $/1M", placeholder: "0.000000" },
   ];
 
   const BILLING_MODE_OPTIONS = useMemo<Array<{
@@ -888,6 +905,12 @@ export function Pricing() {
           </div>
         </Card>
 
+        {(() => { const unpriced = pricingRows.filter((r) => !(r.input > 0 || r.output > 0 || r.cache > 0 || r.cacheCreation > 0 || r.legacyRequest > 0)); return unpriced.length > 0 ? (
+          <Card className="border-amber-500/40 bg-amber-500/5 p-4 text-sm">
+            <span className="font-medium text-amber-500">Unpriced models ({unpriced.length}):</span>{" "}
+            <span className="font-mono text-xs">{unpriced.map((r) => r.model).join(", ")}</span>
+            <span className="text-muted-foreground"> — requests to these models cost $0 until you enter rates. Volume prices are USD per 1M tokens; request mode is USD per request. Example shown per row: 1k input + 500 cached + 500 output.</span>
+          </Card>) : null; })()}
         {editMode === "cards" ? (
           pricingQuery.isLoading || channelsQuery.isLoading || tokensQuery.isLoading ? (
             <div className="flex items-center justify-center py-20">

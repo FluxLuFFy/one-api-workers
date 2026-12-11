@@ -12,6 +12,8 @@ const pricingModelSchema = z.object({
     input: z.number().optional(),
     output: z.number().optional(),
     cache: z.number().optional(),
+    cacheCreation: z.number().optional(),
+    source: z.enum(["manual", "auto"]).optional(),
     request: z.number().optional(),
 });
 
@@ -50,9 +52,10 @@ const sanitizePricingConfig = (
         const input = toPositiveNumber(pricing.input);
         const output = toPositiveNumber(pricing.output);
         const cache = toPositiveNumber(pricing.cache);
+        const cacheCreation = toPositiveNumber(pricing.cacheCreation);
         const request = toPositiveNumber(pricing.request);
         const billingMode = normalizeBillingMode(pricing.billingMode);
-        const hasVisiblePricing = input !== undefined || output !== undefined || cache !== undefined;
+        const hasVisiblePricing = input !== undefined || output !== undefined || cache !== undefined || cacheCreation !== undefined;
         const isRequestMode = billingMode === "request";
 
         // 旧版仅配置了 request 的场景，直接迁移为新版按次计费。
@@ -75,6 +78,12 @@ const sanitizePricingConfig = (
         }
         if (cache !== undefined) {
             normalizedPricing.cache = cache;
+        }
+        if (cacheCreation !== undefined) {
+            normalizedPricing.cacheCreation = cacheCreation;
+        }
+        if (pricing.source === "auto" || pricing.source === "manual") {
+            normalizedPricing.source = pricing.source;
         }
 
         // 只有旧版未声明 billingMode 的配置才保留 request，
@@ -151,9 +160,13 @@ export class PricingUpdateEndpoint extends OpenAPIRoute {
             JSON.stringify(normalizedConfig)
         );
 
+        const readBack = sanitizePricingConfig(
+            await getJsonSetting<Record<string, ModelPricing>>(c, CONSTANTS.MODEL_PRICING_KEY)
+        );
         return {
             success: true,
-            message: "Pricing config updated successfully"
+            message: "Pricing config updated successfully",
+            data: readBack,
         } as CommonResponse;
     }
 }
