@@ -248,6 +248,10 @@ export const apiClient = {
   // Pricing APIs
   getPricing: () => request<ApiResponse>('/api/admin/pricing', { method: 'GET' }),
 
+  pricingSyncPreview: (models: string[]) =>
+    request<ApiResponse>('/api/admin/pricing/sync/preview', { method: 'POST', body: JSON.stringify({ models }) }),
+  pricingSyncApply: (entries: unknown) =>
+    request<ApiResponse>('/api/admin/pricing/sync/apply', { method: 'POST', body: JSON.stringify({ entries }) }),
   savePricing: (config: unknown) =>
     request('/api/admin/pricing', {
       method: 'POST',

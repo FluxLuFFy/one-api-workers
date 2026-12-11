@@ -438,6 +438,29 @@ export function Pricing() {
   const [selectedBillingModes, setSelectedBillingModes] = useState<string[]>([]);
   const [saveState, setSaveState] = useState<SaveState>("idle");
   const [lastSavedAt, setLastSavedAt] = useState<Date | null>(null);
+  const [syncDiff, setSyncDiff] = useState<Array<{model:string;matchedKey:string|null;proposed:Partial<PricingModel>|null;action:string}> | null>(null);
+  const [syncBusy, setSyncBusy] = useState(false);
+  const runSyncPreview = async () => {
+    setSyncBusy(true);
+    try {
+      const res = await apiClient.pricingSyncPreview(pricingRows.map((r) => r.model));
+      setSyncDiff((res.data as { diff: typeof syncDiff })?.diff ?? []);
+    } catch { addToast("Price sync preview failed", "error"); }
+    setSyncBusy(false);
+  };
+  const applySync = async () => {
+    if (!syncDiff) return;
+    setSyncBusy(true);
+    try {
+      const entries = syncDiff.filter((d) => d.proposed && (d.action === "add-auto" || d.action === "update-auto"))
+        .map((d) => ({ model: d.model, pricing: d.proposed }));
+      const res = await apiClient.pricingSyncApply(entries);
+      addToast(`Auto prices applied: ${(res.data as {applied:number})?.applied ?? 0} (manual prices kept)`, "success");
+      setSyncDiff(null);
+      await pricingQuery.refetch();
+    } catch { addToast("Price sync apply failed", "error"); }
+    setSyncBusy(false);
+  };
 
   const deferredSearchQuery = useDeferredValue(searchQuery);
   const { addToast } = useToast();
@@ -853,6 +876,9 @@ export function Pricing() {
             {editMode === "cards" ? <FileJson className="h-4 w-4" /> : <FileText className="h-4 w-4" />}
             <span className="hidden sm:inline ml-1">{editMode === "cards" ? t('common.json') : t('pricing.cards')}</span>
           </Button>
+          <Button variant="outline" size="sm" onClick={runSyncPreview} disabled={syncBusy}>
+            <RefreshCw className={cn("h-4 w-4 mr-1", syncBusy && "animate-spin")} /> Sync prices
+          </Button>
           <Button size="sm" onClick={handleSave} disabled={saveMutation.isPending}>
             <Check className="h-4 w-4 mr-1" />
             {t('common.save')}
@@ -905,6 +931,22 @@ export function Pricing() {
           </div>
         </Card>
 
+        {syncDiff && (
+          <Card className="p-4 text-sm space-y-2">
+            <div className="font-medium">Auto-sync preview (LiteLLM price list, manual prices always win)</div>
+            {syncDiff.length === 0 && <p className="text-muted-foreground">No models to sync.</p>}
+            {syncDiff.map((d) => (
+              <div key={d.model} className="flex flex-wrap gap-x-3 font-mono text-xs">
+                <span>{d.model}</span><span className="text-muted-foreground">{d.action}</span>
+                {d.proposed && <span>in ${d.proposed.input ?? "-"} / out ${d.proposed.output ?? "-"} / cache ${d.proposed.cache ?? "-"} / write ${d.proposed.cacheCreation ?? "-"} per 1M</span>}
+              </div>
+            ))}
+            <div className="flex gap-2 pt-1">
+              <Button size="sm" onClick={applySync} disabled={syncBusy}>Apply auto prices</Button>
+              <Button size="sm" variant="outline" onClick={() => setSyncDiff(null)}>Cancel</Button>
+            </div>
+          </Card>
+        )}
         {(() => { const unpriced = pricingRows.filter((r) => !(r.input > 0 || r.output > 0 || r.cache > 0 || r.cacheCreation > 0 || r.legacyRequest > 0)); return unpriced.length > 0 ? (
           <Card className="border-amber-500/40 bg-amber-500/5 p-4 text-sm">
             <span className="font-medium text-amber-500">Unpriced models ({unpriced.length}):</span>{" "}
