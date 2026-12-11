@@ -7,6 +7,7 @@ import { resolveRouteId } from "./shared/route-policy"
 import { resolveChannel } from "./shared/channel-resolver"
 import { executeWithFallbackChannels } from "./shared/upstream-retry"
 import { ModelsEndpoint } from "./models"
+import { getCachedResponse, putCachedResponse, responseCacheKey } from "../cache"
 import { apiRootHandler, apiNotFoundHandler } from "./root"
 
 export const api = fromHono(new Hono<HonoCustomType>())
@@ -48,7 +49,23 @@ class UnifiedProxyEndpoint extends OpenAPIRoute {
 
         const { channels, initialChannel, requestBody, saveUsage, logFailure, trackingState, setActiveChannel } = result
 
-        return executeWithFallbackChannels(
+        // Exact response cache (opt-in): non-streaming JSON only.
+        const cacheable = result.cacheEnabled && requestBody.stream !== true
+            && ["chat-completions", "responses", "messages", "embeddings"].includes(routeId);
+        let cacheKey = "";
+        if (cacheable) {
+            cacheKey = await responseCacheKey(
+                `${result.tokenHash}:${routeId}:${JSON.stringify(requestBody)}`);
+            const hit = await getCachedResponse(c, cacheKey).catch(() => null);
+            if (hit) {
+                result.logCacheHit();
+                return new Response(hit.body, {
+                    headers: { "Content-Type": hit.content_type, "x-one-api-cache": "hit" },
+                });
+            }
+        }
+
+        const response = await executeWithFallbackChannels(
             c,
             channels,
             initialChannel,
@@ -58,6 +75,21 @@ class UnifiedProxyEndpoint extends OpenAPIRoute {
             trackingState,
             setActiveChannel,
         )
+        if (cacheable && response.ok
+            && (response.headers.get("content-type") || "").includes("application/json")) {
+            const bodyText = await response.clone().text().catch(() => "");
+            if (bodyText) {
+                try {
+                    c.executionCtx.waitUntil(putCachedResponse(
+                        c, cacheKey, bodyText, "application/json",
+                        String(requestBody.model || ""), result.cacheTtlSeconds).catch(() => {}));
+                } catch { /* tests */ }
+            }
+            const headers = new Headers(response.headers);
+            headers.set("x-one-api-cache", "miss");
+            return new Response(response.body, { status: response.status, headers });
+        }
+        return response
     }
 }
 

@@ -32,6 +32,7 @@ import {
     AnalyticsEventsEndpoint,
     UsageLogSearchEndpoint,
 } from "./analytics_api"
+import { FeaturesGetEndpoint, FeaturesUpdateEndpoint } from "./features_api"
 import { getSystemConfig, isTelegramSecurityEnabled } from "../system-config"
 import { t } from "../i18n"
 import {
@@ -123,6 +124,8 @@ api.post("/api/admin/system/config", SystemConfigUpdateEndpoint)
 api.post("/api/admin/system/telegram/test", TelegramTestMessageEndpoint)
 
 // Analytics management routes
+api.get("/api/admin/features", FeaturesGetEndpoint)
+api.post("/api/admin/features", FeaturesUpdateEndpoint)
 api.get("/api/admin/analytics/overview", AnalyticsOverviewEndpoint)
 api.get("/api/admin/analytics/trend", AnalyticsTrendEndpoint)
 api.get("/api/admin/analytics/breakdown", AnalyticsBreakdownEndpoint)

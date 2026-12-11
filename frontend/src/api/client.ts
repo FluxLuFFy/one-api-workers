@@ -266,6 +266,8 @@ export const apiClient = {
       body: JSON.stringify(config),
     }),
 
+  getFeatures: () => request<ApiResponse>('/api/admin/features', { method: 'GET' }),
+  saveFeatures: (config: unknown) => request<ApiResponse>('/api/admin/features', { method: 'POST', body: JSON.stringify(config) }),
   getSystemConfig: () => request<ApiResponse<SystemConfig>>('/api/admin/system/config', { method: 'GET' }),
 
   saveSystemConfig: (config: SystemConfig) =>

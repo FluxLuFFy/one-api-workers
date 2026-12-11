@@ -52,6 +52,56 @@ const formatSaveTime = (value: Date | null): string => {
   return `${hours}:${minutes}:${seconds}`;
 };
 
+
+function GatewayFeaturesSection() {
+  const { addToast } = useToast();
+  const [features, setFeatures] = useState<any>(null);
+  useEffect(() => {
+    apiClient.getFeatures().then((r) => setFeatures(r.data)).catch(() => {});
+  }, []);
+  if (!features) return null;
+  const save = async (next: any) => {
+    setFeatures(next);
+    try {
+      const r = await apiClient.saveFeatures(next);
+      setFeatures(r.data);
+      addToast("Gateway features saved", "success");
+    } catch { addToast("Failed to save gateway features", "error"); }
+  };
+  const list = (v: string[]) => v.join(", ");
+  const parseList = (v: string) => v.split(",").map((x) => x.trim()).filter(Boolean);
+  return (
+    <section className="space-y-4">
+      <div>
+        <h3 className="font-bold tracking-tight">Response cache & guardrails</h3>
+        <p className="text-sm text-muted-foreground">Exact-match cache for non-streaming requests, PII scrubbing, blocked keywords/models, output cap.</p>
+      </div>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <label className="flex items-center justify-between gap-3 text-sm">Global response cache
+          <Switch checked={features.cache.enabled} onCheckedChange={(v) => save({ ...features, cache: { ...features.cache, enabled: v } })} /></label>
+        <label className="space-y-1.5 text-sm"><span className="text-muted-foreground">Cache TTL (seconds)</span>
+          <Input type="number" value={features.cache.ttlSeconds}
+            onChange={(e) => setFeatures({ ...features, cache: { ...features.cache, ttlSeconds: Number(e.target.value) } })}
+            onBlur={() => save(features)} /></label>
+        <label className="flex items-center justify-between gap-3 text-sm">Scrub PII / secrets from prompts
+          <Switch checked={features.guardrails.scrubPii} onCheckedChange={(v) => save({ ...features, guardrails: { ...features.guardrails, scrubPii: v } })} /></label>
+        <label className="space-y-1.5 text-sm"><span className="text-muted-foreground">Max output tokens (0 = no cap)</span>
+          <Input type="number" value={features.guardrails.maxOutputTokens}
+            onChange={(e) => setFeatures({ ...features, guardrails: { ...features.guardrails, maxOutputTokens: Number(e.target.value) } })}
+            onBlur={() => save(features)} /></label>
+        <label className="space-y-1.5 text-sm"><span className="text-muted-foreground">Blocked keywords (comma separated)</span>
+          <Input value={list(features.guardrails.blockedKeywords)}
+            onChange={(e) => setFeatures({ ...features, guardrails: { ...features.guardrails, blockedKeywords: parseList(e.target.value) } })}
+            onBlur={() => save(features)} /></label>
+        <label className="space-y-1.5 text-sm"><span className="text-muted-foreground">Blocked models (comma separated)</span>
+          <Input value={list(features.guardrails.blockedModels)}
+            onChange={(e) => setFeatures({ ...features, guardrails: { ...features.guardrails, blockedModels: parseList(e.target.value) } })}
+            onBlur={() => save(features)} /></label>
+      </div>
+    </section>
+  );
+}
+
 export function SystemSettings() {
   const { t } = useTranslation();
   const [systemConfig, setSystemConfig] = useState(DEFAULT_SYSTEM_CONFIG);
@@ -432,6 +482,9 @@ export function SystemSettings() {
             </div>
           ) : null}
         </section>
+
+        <div className="h-px bg-border" />
+        <GatewayFeaturesSection />
       </Card>
     </PageContainer>
   );

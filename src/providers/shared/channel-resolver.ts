@@ -6,6 +6,7 @@ import { CONSTANTS } from "../../constants"
 import { TokenUtils } from "../../admin/token_utils"
 import { normalizeChannelConfig } from "../../channel-config"
 import { checkBudgets, checkRateLimits, maybeSendBudgetAlerts } from "../../ratelimit"
+import { getFeatures, scrubBodyPii } from "../../features"
 import { estimateTokensFromText } from "./usage-utils"
 import {
     buildUsageRequestMetadata,
@@ -28,6 +29,10 @@ export type ChannelResolution = {
     logFailure: (errorCode: string, errorSummary?: string) => void
     trackingState: RequestTrackingState
     setActiveChannel: (channel: ResolvedChannelCandidate) => void
+    cacheEnabled: boolean
+    cacheTtlSeconds: number
+    tokenHash: string
+    logCacheHit: () => void
 }
 
 export const pickHighestPriorityChannel = (
@@ -142,6 +147,37 @@ export const resolveChannel = async (
             return c.json({ error: { message: budget.message, type: budget.status === 429 ? "rate_limit_error" : "insufficient_quota", code: budget.code } },
                 budget.status as 429,
                 budget.retryAfter ? { "Retry-After": String(budget.retryAfter) } : undefined);
+        }
+    }
+
+    // Guardrails-lite + token model restrictions.
+    const features = await getFeatures(c);
+    {
+        const modelLower = requestedModel.toLowerCase();
+        const blocked = [...(tokenData.blocked_models || []), ...features.guardrails.blockedModels]
+            .some((m) => m.toLowerCase() === modelLower);
+        const notAllowed = tokenData.allowed_models?.length
+            && !tokenData.allowed_models.some((m) => m.toLowerCase() === modelLower);
+        const bodyText = JSON.stringify(requestBody.messages || requestBody.input || "").toLowerCase();
+        const keyword = features.guardrails.blockedKeywords.find((k) => bodyText.includes(k.toLowerCase()));
+        if (blocked || notAllowed || keyword) {
+            const message = keyword ? `Blocked by guardrail keyword` : `Model ${requestedModel} is blocked for this token`;
+            await logEarlyFailure({ apiKey, tokenName: earlyTokenName, requestedModel, errorCode: "guardrail_blocked", errorSummary: message, status: 400 });
+            return c.json({ error: { message, type: "invalid_request_error", code: "guardrail_blocked" } }, 400);
+        }
+        const cap = Math.min(
+            tokenData.max_output_tokens || Infinity,
+            features.guardrails.maxOutputTokens || Infinity
+        );
+        if (Number.isFinite(cap)) {
+            if (typeof requestBody.max_tokens === "number") requestBody.max_tokens = Math.min(requestBody.max_tokens, cap);
+            else if (routeId === "chat-completions" || routeId === "messages") requestBody.max_tokens = cap;
+            if (typeof requestBody.max_output_tokens === "number") requestBody.max_output_tokens = Math.min(requestBody.max_output_tokens, cap);
+            else if (routeId === "responses") requestBody.max_output_tokens = cap;
+        }
+        if (features.guardrails.scrubPii) {
+            if (requestBody.messages) requestBody.messages = scrubBodyPii(requestBody.messages);
+            if (requestBody.input) requestBody.input = scrubBodyPii(requestBody.input);
         }
     }
 
@@ -330,6 +366,13 @@ export const resolveChannel = async (
         writeUsageFailureEvent(c, usageContext, { errorCode, errorSummary });
     };
 
+    const logCacheHit = () => {
+        if (usageLogState !== "idle") return;
+        usageLogState = "done";
+        writeUsageSuccessEvent(c, usageContext,
+            { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 },
+            { totalCost: 0, cacheCost: 0, pricingSource: "none", cacheHit: true });
+    };
     return {
         channels: availableChannels,
         initialChannel: selectedChannel,
@@ -338,5 +381,9 @@ export const resolveChannel = async (
         logFailure,
         trackingState,
         setActiveChannel,
+        cacheEnabled: Boolean(tokenData.cache_enabled || features.cache.enabled),
+        cacheTtlSeconds: features.cache.ttlSeconds,
+        tokenHash,
+        logCacheHit,
     };
 }
