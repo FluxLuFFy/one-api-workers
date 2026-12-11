@@ -1034,10 +1034,10 @@ export function ApiTest() {
                       <div key={message.id} className={cn('group/message flex', isUser ? 'justify-end' : 'justify-start')}>
                         <div
                           className={cn(
-                            'max-w-[85%] space-y-1.5 rounded-xl border px-3.5 py-2.5',
+                            'max-w-[85%] space-y-1.5 rounded-2xl border px-3.5 py-2.5',
                             isUser
                               ? 'border-primary/80 bg-primary text-primary-foreground dark:border-border'
-                              : 'border-border/60 bg-muted/50 text-foreground',
+                              : 'border-border bg-card text-card-foreground shadow-sm',
                           )}
                         >
                           <div className="flex items-center justify-between gap-3 text-[11px]">
@@ -1173,7 +1173,7 @@ export function ApiTest() {
               </div>
 
               <form onSubmit={handleSubmit} className="border-t p-3">
-                <div className="flex items-end gap-2 rounded-xl border border-input bg-card px-3 py-2 transition-colors hover:border-muted-foreground/30 focus-within:border-primary/50">
+                <div className="flex items-end gap-2 rounded-2xl border border-input bg-background px-3 py-2.5 shadow-sm transition-colors hover:border-muted-foreground/30 focus-within:border-primary/50 focus-within:ring-2 focus-within:ring-primary/15">
                   <Textarea
                     aria-label={t('apiTest.messagePlaceholder')}
                     value={inputValue}
@@ -1202,7 +1202,7 @@ export function ApiTest() {
                     <IconActionButton
                       type="submit"
                       label={t('apiTest.send')}
-                      tooltip={`${t('apiTest.send')} (Ctrl/⌘ + Enter)`}
+                      tooltip={t('apiTest.sendTooltip')}
                       variant="default"
                       className="h-8 w-8 shrink-0 rounded-lg dark:border dark:border-white/10"
                       disabled={!inputValue.trim()}
@@ -1211,6 +1211,7 @@ export function ApiTest() {
                     </IconActionButton>
                   )}
                 </div>
+              <p className="px-1 pt-1.5 text-[11px] text-muted-foreground">{t('apiTest.composerHint')}</p>
               </form>
             </CardContent>
           </Card>

@@ -206,7 +206,24 @@
     "autoCheckResult": "Chat：{{chat}} · Responses：{{responses}}",
     "autoCheckSetType": "类型已设为 {{type}}，保存后生效",
     "autoCheckInconclusive": "自动检测无结论（鉴权/模型/网络），类型未更改",
-    "saveVerifyFailed": "保存未落盘（已存类型：{{type}}），请重试。"
+    "saveVerifyFailed": "保存未落盘（已存类型：{{type}}），请重试。",
+    "providerPresets": "服务商预设",
+    "providerPresetsDesc": "选择服务商即可预填类型、端点和示例模型，您只需填写 API Key。",
+    "lowerPriority": "降低优先级",
+    "raisePriority": "提高优先级",
+    "priorityHint": "故障转移优先级：数值越高越先尝试",
+    "testHealth": "测试连通性",
+    "duplicateChannel": "复制渠道（默认禁用）",
+    "trafficWeight": "流量权重（同优先级内）",
+    "trafficWeightDesc": "与同优先级其他渠道相比的加权分配比例。",
+    "presets": {
+      "openai": "api.openai.com · 聊天补全",
+      "openai-responses": "api.openai.com · /v1/responses",
+      "anthropic": "api.anthropic.com · /v1/messages",
+      "gemini": "generativelanguage.googleapis.com",
+      "azure": "your-resource.openai.azure.com · 以部署名作为模型",
+      "custom": "任何兼容 /v1/chat/completions 的网关"
+    }
   },
   "tokens": {
     "title": "令牌管理",
@@ -249,7 +266,9 @@
     "channelsCount": "{{count}}个",
     "channelsCountWithUnit": "{{count}} 渠道",
     "usedAvailable": "已用/可用",
-    "resetQuota": "重置额度"
+    "resetQuota": "重置额度",
+    "copyCurl": "复制 curl",
+    "copyCurlHint": "复制使用此令牌的 curl 示例"
   },
   "pricing": {
     "title": "定价管理",
@@ -448,7 +467,9 @@
     "copyRequestBody": "复制请求体",
     "clearConversation": "清空会话",
     "resetParams": "重置参数",
-    "copied": "已复制"
+    "copied": "已复制",
+    "sendTooltip": "发送（Ctrl/⌘ + Enter）",
+    "composerHint": "按 Ctrl/⌘ + Enter 发送，请求将使用所选令牌与渠道。"
   },
   "settings": {
     "title": "系统设置",

@@ -58,16 +58,16 @@ const channelTypes = [
 ];
 
 type ProviderPreset = {
-  id: string; label: string; hint: string; type: ChannelConfig["type"];
+  id: string; label: string; type: ChannelConfig["type"];
   endpoint: string; name: string; key: string; models: string[];
 };
 const providerPresets: ProviderPreset[] = [
-  { id: "openai", label: "OpenAI", hint: "api.openai.com · chat completions", type: "openai", endpoint: "https://api.openai.com/v1/", name: "OpenAI", key: "openai", models: ["gpt-4.1", "gpt-4.1-mini", "gpt-4o-mini"] },
-  { id: "openai-responses", label: "OpenAI Responses", hint: "api.openai.com · /v1/responses", type: "openai-responses", endpoint: "https://api.openai.com/v1/", name: "OpenAI Responses", key: "openai-responses", models: ["gpt-4.1", "gpt-4.1-mini"] },
-  { id: "anthropic", label: "Anthropic Claude", hint: "api.anthropic.com · /v1/messages", type: "claude", endpoint: "https://api.anthropic.com/v1/", name: "Claude", key: "claude", models: ["claude-sonnet-4-5", "claude-haiku-4-5"] },
-  { id: "gemini", label: "Google Gemini", hint: "generativelanguage.googleapis.com", type: "gemini", endpoint: "https://generativelanguage.googleapis.com/v1beta/openai/", name: "Gemini", key: "gemini", models: ["gemini-2.5-pro", "gemini-2.5-flash"] },
-  { id: "azure", label: "Azure OpenAI", hint: "your-resource.openai.azure.com · deployment names as models", type: "azure-openai", endpoint: "https://your-resource.openai.azure.com/", name: "Azure OpenAI", key: "azure", models: [] },
-  { id: "custom", label: "OpenAI-compatible custom", hint: "any gateway speaking /v1/chat/completions", type: "openai", endpoint: "", name: "", key: "", models: [] },
+  { id: "openai", label: "OpenAI", type: "openai", endpoint: "https://api.openai.com/v1/", name: "OpenAI", key: "openai", models: ["gpt-4.1", "gpt-4.1-mini", "gpt-4o-mini"] },
+  { id: "openai-responses", label: "OpenAI Responses", type: "openai-responses", endpoint: "https://api.openai.com/v1/", name: "OpenAI Responses", key: "openai-responses", models: ["gpt-4.1", "gpt-4.1-mini"] },
+  { id: "anthropic", label: "Anthropic Claude", type: "claude", endpoint: "https://api.anthropic.com/v1/", name: "Claude", key: "claude", models: ["claude-sonnet-4-5", "claude-haiku-4-5"] },
+  { id: "gemini", label: "Google Gemini", type: "gemini", endpoint: "https://generativelanguage.googleapis.com/v1beta/openai/", name: "Gemini", key: "gemini", models: ["gemini-2.5-pro", "gemini-2.5-flash"] },
+  { id: "azure", label: "Azure OpenAI", type: "azure-openai", endpoint: "https://your-resource.openai.azure.com/", name: "Azure OpenAI", key: "azure", models: [] },
+  { id: "custom", label: "OpenAI-compatible custom", type: "openai", endpoint: "", name: "", key: "", models: [] },
 ];
 
 const providerGroupOf = (config: ChannelConfig): string => {
@@ -1570,14 +1570,14 @@ export function Channels({ createMode = false, editRoute = false }: { createMode
                           "text-primary bg-primary/10 px-3 h-6 rounded-full flex items-center justify-center",
                         )}
                       </div>
-                      <div className="flex items-center gap-1 text-xs flex-shrink-0" title="Failover priority: higher is tried first">
-                        <Button variant="ghost" size="sm" className="h-6 w-6 px-0" aria-label="Lower priority"
+                      <div className="flex items-center gap-1 text-xs flex-shrink-0" title={t("channels.priorityHint")}>
+                        <Button variant="ghost" size="sm" className="h-6 w-6 px-0" aria-label={t("channels.lowerPriority")}
                           disabled={(config.weight ?? 0) <= 0 || priorityMutation.isPending}
                           onClick={() => priorityMutation.mutate({ channel, weight: (config.weight ?? 0) - 1 })}>−</Button>
                         <span className="text-amber-600 bg-amber-500/10 px-2 h-6 rounded-full flex items-center justify-center font-medium">
                           P{config.weight ?? 0}
                         </span>
-                        <Button variant="ghost" size="sm" className="h-6 w-6 px-0" aria-label="Raise priority"
+                        <Button variant="ghost" size="sm" className="h-6 w-6 px-0" aria-label={t("channels.raisePriority")}
                           disabled={(config.weight ?? 0) >= 5 || priorityMutation.isPending}
                           onClick={() => priorityMutation.mutate({ channel, weight: (config.weight ?? 0) + 1 })}>+</Button>
                       </div>
@@ -1590,11 +1590,11 @@ export function Channels({ createMode = false, editRoute = false }: { createMode
                         />
                       </div>
                       <div className="flex items-center gap-1 flex-shrink-0">
-                        <Button variant="ghost" className="w-8 h-8" size="sm" title="Test health"
+                        <Button variant="ghost" className="w-8 h-8" size="sm" title={t("channels.testHealth")}
                           disabled={testingKey === channel.key} onClick={() => handleTestHealth(channel)}>
                           <Activity className={cn("h-4 w-4", testingKey === channel.key && "animate-pulse text-primary")} />
                         </Button>
-                        <Button variant="ghost" className="w-8 h-8" size="sm" title="Duplicate channel (starts disabled)"
+                        <Button variant="ghost" className="w-8 h-8" size="sm" title={t("channels.duplicateChannel")}
                           disabled={duplicateMutation.isPending} onClick={() => duplicateMutation.mutate(channel)}>
                           <Copy className="h-4 w-4" />
                         </Button>
@@ -1662,9 +1662,9 @@ export function Channels({ createMode = false, editRoute = false }: { createMode
           {!editingKey && editMode === "form" && (
             <Card>
               <CardContent className="p-5">
-                <h3 className="font-medium">Provider presets</h3>
+                <h3 className="font-medium">{t("channels.providerPresets")}</h3>
                 <p className="text-sm text-muted-foreground mb-4">
-                  Pick a provider to prefill type, endpoint and starter models. You only add the API key.
+                  {t("channels.providerPresetsDesc")}
                 </p>
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
                   {providerPresets.map((preset) => (
@@ -1672,10 +1672,10 @@ export function Channels({ createMode = false, editRoute = false }: { createMode
                       key={preset.id}
                       type="button"
                       onClick={() => applyPreset(preset)}
-                      className="rounded-lg border bg-muted/20 px-3 py-2.5 text-left transition-colors hover:border-primary/50 hover:bg-muted/40"
+                      className="rounded-lg border border-border bg-card px-3 py-2.5 text-left transition-colors hover:border-primary/60 hover:bg-primary/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
                     >
                       <span className="block text-sm font-medium">{preset.label}</span>
-                      <span className="mt-0.5 block text-xs text-muted-foreground">{preset.hint}</span>
+                      <span className="mt-0.5 block text-xs text-muted-foreground">{t(`channels.presets.${preset.id}`)}</span>
                       {preset.models.length > 0 && (
                         <span className="mt-1 block truncate font-mono text-[11px] text-muted-foreground">
                           {preset.models.join(", ")}
@@ -1765,10 +1765,10 @@ export function Channels({ createMode = false, editRoute = false }: { createMode
                       <p className="text-xs text-muted-foreground">{t("channels.channelWeightHint")}</p>
                     </div>
                     <div className="space-y-2">
-                      <Label className="text-sm">Traffic weight (within same priority)</Label>
+                      <Label className="text-sm">{t("channels.trafficWeight")}</Label>
                       <Input type="number" min="1" step="1" value={formData.traffic_weight ?? 1}
                         onChange={(e) => setFormData({ ...formData, traffic_weight: Math.max(1, Number(e.target.value) || 1) })} />
-                      <p className="text-xs text-muted-foreground">Weighted share vs other channels at the same priority tier.</p>
+                      <p className="text-xs text-muted-foreground">{t("channels.trafficWeightDesc")}</p>
                     </div>
                     <div className="">
                       <Label className="text-sm">{t("channels.channelStatus")}</Label>

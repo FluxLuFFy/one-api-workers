@@ -206,7 +206,24 @@
     "autoCheckResult": "Chat: {{chat}} · Responses: {{responses}}",
     "autoCheckSetType": "Type set to {{type}} — save to persist",
     "autoCheckInconclusive": "Auto check inconclusive (auth/model/network) — type unchanged",
-    "saveVerifyFailed": "Save did not persist (stored type: {{type}}). Please retry."
+    "saveVerifyFailed": "Save did not persist (stored type: {{type}}). Please retry.",
+    "providerPresets": "Provider presets",
+    "providerPresetsDesc": "Pick a provider to prefill type, endpoint and starter models. You only add the API key.",
+    "lowerPriority": "Lower priority",
+    "raisePriority": "Raise priority",
+    "priorityHint": "Failover priority: higher is tried first",
+    "testHealth": "Test health",
+    "duplicateChannel": "Duplicate channel (starts disabled)",
+    "trafficWeight": "Traffic weight (within same priority)",
+    "trafficWeightDesc": "Weighted share vs other channels at the same priority tier.",
+    "presets": {
+      "openai": "api.openai.com · chat completions",
+      "openai-responses": "api.openai.com · /v1/responses",
+      "anthropic": "api.anthropic.com · /v1/messages",
+      "gemini": "generativelanguage.googleapis.com",
+      "azure": "your-resource.openai.azure.com · deployment names as models",
+      "custom": "any gateway speaking /v1/chat/completions"
+    }
   },
   "tokens": {
     "title": "Tokens",
@@ -249,7 +266,9 @@
     "channelsCount": "{{count}}",
     "channelsCountWithUnit": "{{count}} channels",
     "usedAvailable": "Used/Available",
-    "resetQuota": "Reset Usage"
+    "resetQuota": "Reset Usage",
+    "copyCurl": "Copy curl",
+    "copyCurlHint": "Copy curl example with this token"
   },
   "pricing": {
     "title": "Pricing",
@@ -448,7 +467,9 @@
     "copyRequestBody": "Copy request body",
     "clearConversation": "Clear conversation",
     "resetParams": "Reset parameters",
-    "copied": "Copied"
+    "copied": "Copied",
+    "sendTooltip": "Send (Ctrl/⌘ + Enter)",
+    "composerHint": "Ctrl/⌘ + Enter to send. Requests use the selected token and channel."
   },
   "settings": {
     "title": "Settings",

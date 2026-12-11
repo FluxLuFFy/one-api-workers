@@ -494,7 +494,7 @@ export function Tokens({ createMode = false, editRoute = false }: { createMode?:
                                 onClick={() => handleCopyCurl(token.key)}
                               >
                                 <Terminal className="h-4 w-4" />
-                                Copy curl
+                                {t('tokens.copyCurl')}
                               </button>
                               <button
                                 className="w-full px-3 py-2 text-sm text-left hover:bg-muted flex items-center gap-2 text-destructive"
@@ -584,7 +584,7 @@ export function Tokens({ createMode = false, editRoute = false }: { createMode?:
                           <LinkIcon className="h-4 w-4" />
                         </Button>
                         <Button variant="ghost" size="icon" className="h-8 w-8"
-                          onClick={() => handleCopyCurl(token.key)} title="Copy curl example with this token">
+                          onClick={() => handleCopyCurl(token.key)} title={t('tokens.copyCurlHint')}>
                           <Terminal className="h-4 w-4" />
                         </Button>
                         <Button
