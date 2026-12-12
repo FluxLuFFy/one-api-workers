@@ -59,7 +59,8 @@
     "darkMode": "深色",
     "collapse": "收起",
     "logout": "退出登录",
-    "openSidebar": "打开侧边栏"
+    "openSidebar": "打开侧边栏",
+    "quickStart": "快速开始"
   },
   "auth": {
     "title": "管理员身份验证",

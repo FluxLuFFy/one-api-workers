@@ -9,6 +9,9 @@ import {
   UsageLogSearchData,
 } from "@/types";
 import { PageContainer } from "@/components/ui/page-container";
+import { providerLabel } from "@/lib/provider-labels";
+import { CopyButton } from "@/components/ui/copy-button";
+import { EmptyState } from "@/components/ui/empty-state";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Card, CardContent } from "@/components/ui/card";
@@ -523,16 +526,13 @@ export function UsageLogs() {
               </div>
             </div>
           ) : (
-            <div className="rounded-xl border border-dashed bg-muted/20 px-4 py-14 text-center">
-              <p className="text-sm font-medium">{t('usageLogs.noMatchingLogs')}</p>
-              <p className="mt-1 text-sm text-muted-foreground">{t('usageLogs.noMatchingLogsHint')}</p>
-            </div>
+<EmptyState title={t('usageLogs.noMatchingLogs')} description={t('usageLogs.noMatchingLogsHint')} />
           )}
         </Card>
       </div>
 
       <Dialog open={Boolean(selectedItem)} onOpenChange={(open) => !open && setSelectedItem(null)}>
-        <DialogContent className="max-w-5xl">
+        <DialogContent className="left-auto right-0 top-0 h-full max-h-none w-full max-w-2xl translate-x-0 translate-y-0 overflow-y-auto rounded-none sm:rounded-l-xl">
           <DialogHeader>
             <DialogTitle>{t('usageLogs.detailTitle')}</DialogTitle>
           </DialogHeader>
@@ -578,7 +578,7 @@ export function UsageLogs() {
                         <div className="border-r border-border pr-4">
                           {t('usageLogs.detailEndpoint')}
                           <br />
-                          <span className="text-foreground">{formatDetailValue(selectedItem.providerType)}</span>
+                          <span className="text-foreground">{providerLabel(selectedItem.providerType)}</span>
                         </div>
                         <div>
                           {t('usageLogs.detailChannel')}
@@ -606,7 +606,7 @@ export function UsageLogs() {
                     <DetailRow label={t('usageLogs.labelUpstreamModel')} value={selectedItem.upstreamModel} />
                     <DetailRow label={t('usageLogs.labelTokenName')} value={selectedItem.tokenName} />
                     <DetailRow label={t('usageLogs.labelChannelKey')} value={selectedItem.channelKey} />
-                    <DetailRow label={t('usageLogs.labelProvider')} value={selectedItem.providerType} />
+                    <DetailRow label={t('usageLogs.labelProvider')} value={providerLabel(selectedItem.providerType)} />
                   </div>
                   <div className="divide-y divide-border/60">
                     <DetailRow label={t('usageLogs.labelRouteId')} value={selectedItem.routeId} />
@@ -641,7 +641,7 @@ export function UsageLogs() {
               <DetailSection title={t('usageLogs.sectionDiagnostics')}>
                 <div className="grid gap-x-8 border-t border-border/60 pt-2 md:grid-cols-2">
                   <div className="divide-y divide-border/60">
-                    <DetailRow label={t('usageLogs.labelRequestId')} value={selectedItem.requestId} />
+                    <div className="flex items-center justify-between gap-2"><DetailRow label={t('usageLogs.labelRequestId')} value={selectedItem.requestId} />{selectedItem.requestId && <CopyButton text={selectedItem.requestId} title="Copy request ID" />}</div>
                     <DetailRow label={t('usageLogs.labelTraceId')} value={selectedItem.traceId} />
                   </div>
                   <div className="divide-y divide-border/60">
@@ -655,7 +655,7 @@ export function UsageLogs() {
                 </div>
 
                 {selectedItem.result !== "success" && selectedItem.errorSummary && (
-                  <div className="break-all p-3 text-xs leading-5 text-destructive bg-destructive/50 border border-destructive rounded-sm">
+                  <div className="break-all rounded-lg border border-destructive/40 bg-error-tint p-3 font-mono text-xs leading-5 text-destructive">
                     {formatDetailValue(selectedItem.errorSummary)}
                   </div>
                 )}

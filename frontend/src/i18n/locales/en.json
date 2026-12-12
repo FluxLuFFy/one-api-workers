@@ -59,7 +59,8 @@
     "darkMode": "Dark",
     "collapse": "Collapse",
     "logout": "Logout",
-    "openSidebar": "Open sidebar"
+    "openSidebar": "Open sidebar",
+    "quickStart": "Quick Start"
   },
   "auth": {
     "title": "Admin Authentication",

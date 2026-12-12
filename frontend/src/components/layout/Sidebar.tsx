@@ -15,6 +15,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   SlidersHorizontal,
+  Rocket,
   Zap,
   Search,
 } from "lucide-react";
@@ -49,6 +50,7 @@ const navItemDefs: NavItem[] = [
   { titleKey: "sidebar.pricing", href: "/pricing", icon: DollarSign, group: "management" },
   { titleKey: "sidebar.usageLogs", href: "/usage-logs", icon: FileText, group: "tools" },
   { titleKey: "sidebar.apiTest", href: "/api-test", icon: TestTube2, group: "tools" },
+  { titleKey: "sidebar.quickStart", href: "/quick-start", icon: Rocket, group: "tools" },
   { titleKey: "sidebar.settings", href: "/settings", icon: SlidersHorizontal, group: "system" },
 ];
 

@@ -12,7 +12,6 @@ import { useToast } from "@/components/ui/use-toast";
 import { BILLING_CONFIG_QUERY_KEY } from "@/hooks/use-billing-config";
 import { SYSTEM_CONFIG_QUERY_KEY, useSystemConfig } from "@/hooks/use-system-config";
 import { PageContainer } from "@/components/ui/page-container";
-import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
 import { Separator } from "@/components/ui/separator";
 import {
   DEFAULT_SYSTEM_CONFIG,
@@ -76,15 +75,10 @@ function GatewayFeaturesSection() {
   };
   const parseList = (v: string) => v.split(",").map((x) => x.trim()).filter(Boolean);
   return (
-    <Accordion type="single" collapsible defaultValue="gateway-features">
-      <AccordionItem value="gateway-features" className="border-0">
-        <AccordionTrigger className="py-1 hover:no-underline">
-          <span className="text-left">
-            <span className="block font-bold tracking-tight">Response cache & guardrails</span>
-            <span className="block text-sm font-normal text-muted-foreground">Exact-match cache for non-streaming requests, PII scrubbing, blocked keywords/models, output cap.</span>
-          </span>
-        </AccordionTrigger>
-        <AccordionContent className="space-y-4 pt-3">
+    <div className="space-y-6">
+    <section id="settings-cache" className="scroll-mt-24 space-y-4">
+      <div><h3 className="text-base font-semibold">Response cache</h3>
+      <p className="text-sm text-muted-foreground">Exact-match cache for non-streaming requests. Changes save immediately. TTL = time to live, in seconds.</p></div>
       <div className="grid gap-4 sm:grid-cols-2">
         <label className="flex items-center justify-between gap-3 text-sm">Global response cache
           <Switch checked={features.cache.enabled} onCheckedChange={(v) => save({ ...features, cache: { ...features.cache, enabled: v } })} /></label>
@@ -92,6 +86,13 @@ function GatewayFeaturesSection() {
           <Input type="number" min="0" value={ttlDraft ?? features.cache.ttlSeconds}
             onChange={(e) => { setTtlDraft(e.target.value); setFeatures({ ...features, cache: { ...features.cache, ttlSeconds: Number(e.target.value) || 0 } }); }}
             onBlur={() => { setTtlDraft(null); save(features); }} /></label>
+      </div>
+    </section>
+    <div className="h-px bg-border" />
+    <section id="settings-guardrails" className="scroll-mt-24 space-y-4">
+      <div><h3 className="text-base font-semibold">Guardrails</h3>
+      <p className="text-sm text-muted-foreground">PII/secret scrubbing, blocked keywords and models, and an output cap. Changes save immediately.</p></div>
+      <div className="grid gap-4 sm:grid-cols-2">
         <label className="flex items-center justify-between gap-3 text-sm">Scrub PII / secrets from prompts
           <Switch checked={features.guardrails.scrubPii} onCheckedChange={(v) => save({ ...features, guardrails: { ...features.guardrails, scrubPii: v } })} /></label>
         <label className="space-y-1.5 text-sm"><span className="text-muted-foreground">Max output tokens (0 = no cap)</span>
@@ -107,9 +108,25 @@ function GatewayFeaturesSection() {
             onChange={(e) => { setModelDraft(e.target.value); setFeatures({ ...features, guardrails: { ...features.guardrails, blockedModels: parseList(e.target.value) } }); }}
             onBlur={() => { setModelDraft(null); save(features); }} /></label>
       </div>
-        </AccordionContent>
-      </AccordionItem>
-    </Accordion>
+    </section>
+    </div>
+  );
+}
+
+function DangerClearCache() {
+  const { addToast } = useToast();
+  const [typed, setTyped] = useState("");
+  return (
+    <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+      <label className="space-y-1.5 text-sm">
+        <span className="font-medium">Type CLEAR to confirm</span>
+        <Input value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="CLEAR" className="sm:w-48" />
+      </label>
+      <Button variant="destructive" disabled={typed !== "CLEAR"} onClick={() => {
+        Object.keys(localStorage).filter((k) => k !== "theme").forEach((k) => localStorage.removeItem(k));
+        setTyped(""); addToast("Console cache cleared on this device", "success");
+      }}>Clear console cache</Button>
+    </div>
   );
 }
 
@@ -317,7 +334,21 @@ export function SystemSettings() {
         </div>
       }
     >
-      <Card className="space-y-6 border-0 p-6">
+      <nav aria-label="Settings sections" className="mb-4 flex flex-wrap gap-2">
+        {[["General", "settings-general"], ["Response cache", "settings-cache"], ["Guardrails", "settings-guardrails"], ["Alerts & webhooks", "settings-alerts"], ["Danger zone", "settings-danger"]].map(([label, id]) => (
+          <a key={id} href={`#${id}`} className={label === "Danger zone"
+            ? "rounded-full bg-error-tint px-3 py-1.5 text-sm font-medium text-destructive"
+            : "rounded-full bg-surface-2 px-3 py-1.5 text-sm font-medium text-muted-foreground hover:text-foreground"}>{label}</a>
+        ))}
+        <span aria-live="polite" className="ml-auto flex items-center gap-2 text-xs text-muted-foreground">
+          {currentSignature !== lastSavedSignatureRef.current && <><span className="h-2 w-2 rounded-full bg-warning" /> Unsaved changes</>}
+        </span>
+      </nav>
+      <Card className="space-y-6 p-6">
+        <section id="settings-general" className="scroll-mt-24 space-y-1">
+          <h3 className="text-base font-semibold">General</h3>
+          <p className="text-sm text-muted-foreground">Admin security, display precision, and API docs. Saves automatically.</p>
+        </section>
         <section className="space-y-4">
           <div className="flex items-start gap-3">
             <div className="mt-0.5 rounded-lg bg-muted-foreground/10 p-2 text-muted-foreground">
@@ -497,6 +528,26 @@ export function SystemSettings() {
 
         <div className="h-px bg-border" />
         <GatewayFeaturesSection />
+        <div className="h-px bg-border" />
+        <section id="settings-alerts" className="scroll-mt-24 space-y-3">
+          <h3 className="text-base font-semibold">Alerts &amp; webhooks</h3>
+          <p className="text-sm text-muted-foreground">
+            Budget alerts fire at 80% and 100% of a token&apos;s daily/monthly cap to that token&apos;s alert webhook URL
+            (set per token under Tokens → Rate limits &amp; budgets). Telegram login verification alerts are configured
+            in General above — use “Send test message” there to check delivery.
+          </p>
+          <Button variant="outline" asChild><a href="/tokens">Open token budgets &amp; webhooks</a></Button>
+        </section>
+        <div className="h-px bg-border" />
+        <section id="settings-danger" className="scroll-mt-24 space-y-3 rounded-xl border border-destructive/40 bg-error-tint p-5">
+          <h3 className="text-base font-semibold text-destructive">Danger zone</h3>
+          <p className="text-sm text-muted-foreground">
+            Clearing the console cache removes locally cached stats and preferences on this device only — channels,
+            tokens, and pricing on the server are untouched. Deleting channels or tokens happens on their own pages,
+            each with a confirmation naming the object.
+          </p>
+          <DangerClearCache />
+        </section>
       </Card>
     </PageContainer>
   );

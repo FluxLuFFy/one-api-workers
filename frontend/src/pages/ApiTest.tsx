@@ -3,7 +3,6 @@ import { Card, CardContent } from '@/components/ui/card'
 import { Button, type ButtonProps } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
-import { Select } from '@/components/ui/select'
 import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
 import { Switch } from '@/components/ui/switch'
@@ -49,7 +48,7 @@ import {
 import { useTranslation } from 'react-i18next'
 
 type RequestBodyShape = Record<string, unknown>
-type ChatEndpoint = '/v1/chat/completions' | '/v1/messages'
+type ChatEndpoint = '/v1/chat/completions' | '/v1/responses' | '/v1/messages'
 type MessageRole = 'user' | 'assistant'
 type MessageStatus = 'idle' | 'streaming' | 'success' | 'error'
 
@@ -72,7 +71,11 @@ type SendConversationOptions = {
   userMessage?: PlaygroundMessage
 }
 
-const chatEndpoints: ChatEndpoint[] = ['/v1/chat/completions', '/v1/messages']
+const chatEndpoints: Array<{ value: ChatEndpoint; label: string }> = [
+  { value: '/v1/chat/completions', label: 'Chat' },
+  { value: '/v1/responses', label: 'Responses' },
+  { value: '/v1/messages', label: 'Messages' },
+]
 
 const playgroundParamKeys = [
   'temperature',
@@ -109,6 +112,7 @@ const paramDefinitions: ParamDefinition[] = [
 const endpointParamKeys: Record<ChatEndpoint, PlaygroundParamKey[]> = {
   '/v1/chat/completions': [...playgroundParamKeys],
   '/v1/messages': ['temperature', 'top_p', 'stream', 'max_tokens'],
+  '/v1/responses': ['temperature', 'top_p', 'stream', 'max_tokens'],
 }
 
 const initialParams: PlaygroundParams = {
@@ -175,6 +179,12 @@ const parseAssistantContent = (endpoint: ChatEndpoint, result: unknown): string 
     return text || JSON.stringify(result, null, 2)
   }
 
+  if (endpoint === '/v1/responses') {
+    if (typeof payload.output_text === 'string') return payload.output_text
+    const output = Array.isArray(payload.output) ? payload.output : []
+    return output.flatMap((item: any) => Array.isArray(item?.content) ? item.content : [])
+      .map((part: any) => typeof part?.text === 'string' ? part.text : '').join('')
+  }
   const choice = Array.isArray(payload.choices) ? payload.choices[0] : undefined
   if (typeof choice === 'object' && choice !== null) {
     if ('message' in choice && typeof choice.message === 'object' && choice.message !== null && 'content' in choice.message && typeof choice.message.content === 'string') {
@@ -255,6 +265,8 @@ export function ApiTest() {
   const [responseTime, setResponseTime] = useState<number>(0)
   const [statusCode, setStatusCode] = useState<number | null>(null)
   const [usageText, setUsageText] = useState('')
+  const [lastRequest, setLastRequest] = useState('')
+  const [showLastRequest, setShowLastRequest] = useState(false)
   const [tokens, setTokens] = useState<Token[]>([])
   const [channels, setChannels] = useState<Channel[]>([])
 
@@ -477,6 +489,11 @@ export function ApiTest() {
         content: message.content,
       }))
 
+    if (endpoint === '/v1/responses') {
+      const { max_tokens, ...rest } = advancedBody as Record<string, unknown>
+      return { ...rest, model: modelValue, stream: playgroundParams.stream === true,
+        ...(typeof max_tokens === 'number' ? { max_output_tokens: max_tokens } : {}), input: cleanMessages }
+    }
     return {
       ...advancedBody,
       model: modelValue,
@@ -500,6 +517,7 @@ export function ApiTest() {
         return ''
       }
 
+      if (payload.type === 'response.output_text.delta' && typeof payload.delta === 'string') return payload.delta
       const choices = payload.choices
       const choice = Array.isArray(choices) ? choices[0] : undefined
       if (typeof choice === 'object' && choice !== null && 'delta' in choice && typeof choice.delta === 'object' && choice.delta !== null && 'content' in choice.delta && typeof choice.delta.content === 'string') {
@@ -539,7 +557,8 @@ export function ApiTest() {
     const input = usage.prompt_tokens ?? usage.input_tokens ?? 0
     const output = usage.completion_tokens ?? usage.output_tokens ?? 0
     const total = usage.total_tokens ?? (input + output)
-    return total ? `${total} tokens (${input} in / ${output} out)` : ''
+    const cached = usage.prompt_tokens_details?.cached_tokens ?? usage.input_tokens_details?.cached_tokens ?? usage.cache_read_input_tokens ?? 0
+    return total ? `${total} tokens (${input} in / ${output} out${cached ? ` / ${cached} cached` : ''})` : ''
   }
 
   const sendConversation = async ({ baseMessages = messages, userMessage }: SendConversationOptions = {}) => {
@@ -581,6 +600,7 @@ export function ApiTest() {
     let body: RequestBodyShape
     try {
       body = buildRequestPayload(conversationMessages.filter((message) => message.id !== assistantMessage.id))
+    setLastRequest(JSON.stringify({ endpoint, ...body }, null, 2))
     } catch {
       addToast(t('apiTest.bodyJsonError'), 'error')
       return
@@ -897,7 +917,7 @@ export function ApiTest() {
                     id={channelInputId}
                     value={channelKey}
                     onChange={handleChannelChange}
-                    placeholder={apiToken ? t('apiTest.autoChannel') : t('apiTest.selectTokenFirst')}
+                    placeholder={apiToken ? 'Auto (routing)' : t('apiTest.selectTokenFirst')}
                     inputClassName="h-9 font-mono text-xs"
                     options={channelOptions}
                     maxOptions={availableChannels.length}
@@ -910,16 +930,16 @@ export function ApiTest() {
                   <Label htmlFor={endpointSelectId} className="text-xs font-medium text-muted-foreground">
                     {t('apiTest.endpoint')}
                   </Label>
-                  <Select
-                    id={endpointSelectId}
-                    value={endpoint}
-                    className="h-9 font-mono text-xs"
-                    onChange={(event) => setEndpoint(event.target.value as ChatEndpoint)}
-                  >
+                  <div id={endpointSelectId} role="tablist" aria-label="Endpoint" className="flex rounded-lg border bg-surface-2 p-0.5">
                     {chatEndpoints.map((item) => (
-                      <option key={item} value={item}>{item}</option>
+                      <button key={item.value} type="button" role="tab" aria-selected={endpoint === item.value}
+                        onClick={() => setEndpoint(item.value)}
+                        className={cn('min-h-9 flex-1 rounded-md px-2 text-sm font-medium transition-colors duration-150',
+                          endpoint === item.value ? 'bg-card text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground')}>
+                        {item.label}
+                      </button>
                     ))}
-                  </Select>
+                  </div>
                 </div>
               </div>
 
@@ -1037,6 +1057,7 @@ export function ApiTest() {
                       )}
                     </>
                   )}
+                  <Button type="button" variant="outline" size="sm" disabled={!lastRequest} onClick={() => setShowLastRequest((v) => !v)}>View request</Button>
                   <IconActionButton
                     label={t('apiTest.copyResponse')}
                     tooltip={copiedTarget === 'conversation' ? t('apiTest.copied') : t('apiTest.copyResponse')}
@@ -1061,6 +1082,17 @@ export function ApiTest() {
                 </div>
               </div>
 
+              {showLastRequest && lastRequest && (
+                <div className="border-b bg-surface-2 px-4 py-3">
+                  <div className="mb-2 flex items-center justify-between">
+                    <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Last request</span>
+                    <Button type="button" variant="outline" size="sm" onClick={() => void copyWithFeedback('last-request', lastRequest)}>
+                      {copiedTarget === 'last-request' ? 'Copied' : 'Copy JSON'}
+                    </Button>
+                  </div>
+                  <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-all font-mono text-xs">{lastRequest}</pre>
+                </div>
+              )}
               <div ref={messageListRef} className="flex-1 min-h-0 space-y-3 overflow-y-auto p-4 scrollbar-thin">
                 {messages.length === 0 ? (
                   <div className="flex h-full min-h-[320px] flex-col items-center justify-center px-6 text-center">

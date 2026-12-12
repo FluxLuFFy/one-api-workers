@@ -1,18 +1,19 @@
-import { useEffect } from "react";
+import { Suspense, lazy, useEffect } from "react";
 import { BrowserRouter as Router, Routes, Route, Navigate } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { AppLayout } from "./components/layout/AppLayout";
 import { Toaster } from "./components/ui/toaster";
 import { useAuthStore } from "./store/auth";
 import { Dashboard } from "./pages/Dashboard";
-import { Analytics } from "./pages/Analytics";
-import { UsageLogs } from "./pages/UsageLogs";
-import { Channels } from "./pages/Channels";
-import { Tokens } from "./pages/Tokens";
-import { Pricing } from "./pages/Pricing";
-import { ApiTest } from "./pages/ApiTest";
+const Analytics = lazy(() => import("./pages/Analytics").then((m) => ({ default: m.Analytics })));
+const UsageLogs = lazy(() => import("./pages/UsageLogs").then((m) => ({ default: m.UsageLogs })));
+const Channels = lazy(() => import("./pages/Channels").then((m) => ({ default: m.Channels })));
+const Tokens = lazy(() => import("./pages/Tokens").then((m) => ({ default: m.Tokens })));
+const Pricing = lazy(() => import("./pages/Pricing").then((m) => ({ default: m.Pricing })));
+const ApiTest = lazy(() => import("./pages/ApiTest").then((m) => ({ default: m.ApiTest })));
 import { NotFound } from "./pages/NotFound";
-import { SystemSettings } from "./pages/SystemSettings";
+const SystemSettings = lazy(() => import("./pages/SystemSettings").then((m) => ({ default: m.SystemSettings })));
+const QuickStart = lazy(() => import("./pages/QuickStart").then((m) => ({ default: m.QuickStart })));
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -62,6 +63,7 @@ function App() {
     <QueryClientProvider client={queryClient}>
       <Router>
         <AppLayout>
+          <Suspense fallback={<div className="p-6 text-sm text-muted-foreground">Loading…</div>}>
           <Routes>
             <Route path="/" element={<HomeRoute />} />
             <Route path="/analytics" element={<Navigate to="/dashboard" replace />} />
@@ -145,6 +147,7 @@ function App() {
                 </ProtectedRoute>
               }
             />
+            <Route path="/quick-start" element={<ProtectedRoute><QuickStart /></ProtectedRoute>} />
             <Route
               path="/settings"
               element={
@@ -155,6 +158,7 @@ function App() {
             />
             <Route path="*" element={<NotFound />} />
           </Routes>
+          </Suspense>
         </AppLayout>
         <Toaster />
       </Router>
