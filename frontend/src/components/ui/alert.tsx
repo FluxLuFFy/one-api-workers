@@ -18,7 +18,7 @@ const Alert = React.forwardRef<
           variant === "destructive",
         "border-warning/50 bg-warning/10 text-warning dark:border-warning/50 dark:bg-warning/10 dark:text-warning [&>svg]:text-warning":
           variant === "warning",
-        "border-success/50 bg-success/10 text-success dark:border-success/50 dark:bg-success/10 dark:text-success [&>svg]:text-success":
+        "border-success/50 bg-success/10 text-success dark:border-success/50 dark:bg-success/10 text-success [&>svg]:text-success":
           variant === "success",
       },
       className

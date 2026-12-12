@@ -455,6 +455,7 @@ export function Pricing() {
   const [lastSavedAt, setLastSavedAt] = useState<Date | null>(null);
   const [syncDiff, setSyncDiff] = useState<Array<{model:string;matchedKey:string|null;proposed:Partial<PricingModel>|null;action:string}> | null>(null);
   const [syncBusy, setSyncBusy] = useState(false);
+  const [calc, setCalc] = useState({ model: "", input: 1000, cached: 500, output: 500 });
   const runSyncPreview = async () => {
     setSyncBusy(true);
     try {
@@ -955,6 +956,25 @@ export function Pricing() {
           </div>
         </Card>
 
+        <Card className="p-5">
+          <h3 className="text-base font-semibold">Cost calculator</h3>
+          <p className="mb-4 text-sm text-muted-foreground">Live estimate from the rates below (USD per 1M tokens). Empty rate = unpriced, not zero-cost by design.</p>
+          {(() => { const row = pricingRows.find((r) => r.model === calc.model) || pricingRows[0]; if (!row) return <p className="text-sm text-muted-foreground">No models yet.</p>;
+            const parts = [["Input", calc.input, row.input], ["Cached input", calc.cached, row.cache], ["Output", calc.output, row.output]] as const;
+            const total = parts.reduce((sum, [, n, rate]) => sum + (n / 1_000_000) * (rate || 0), 0);
+            return (<div className="grid gap-4 md:grid-cols-[1fr_repeat(3,120px)_1fr] md:items-end">
+              <label className="space-y-1.5"><span className="text-sm font-medium">Model</span>
+                <select aria-label="Calculator model" className="h-10 w-full rounded-lg border border-border-strong bg-card px-3 font-mono text-sm" value={row.model} onChange={(e) => setCalc({ ...calc, model: e.target.value })}>
+                  {pricingRows.map((r) => <option key={r.model} value={r.model}>{r.model}</option>)}
+                </select></label>
+              {(["input", "cached", "output"] as const).map((k) => (
+                <label key={k} className="space-y-1.5"><span className="text-sm font-medium capitalize">{k} tokens</span>
+                  <Input type="number" min="0" className="text-right tabular" value={calc[k]} onChange={(e) => setCalc({ ...calc, [k]: Math.max(0, Number(e.target.value) || 0) })} /></label>
+              ))}
+              <div className="text-sm"><div className="tabular text-[22px] font-semibold leading-8">${total.toFixed(6)}</div>
+                <div className="text-xs text-muted-foreground">{parts.map(([label, n, rate]) => `${label} ${n.toLocaleString()} × $${rate || 0}/1M`).join(" · ")}</div></div>
+            </div>); })()}
+        </Card>
         {syncDiff && (
           <Card className="p-4 text-sm space-y-2">
             <div className="font-medium">Auto-sync preview (LiteLLM price list, manual prices always win)</div>
@@ -966,15 +986,15 @@ export function Pricing() {
               </div>
             ))}
             <div className="flex gap-2 pt-1">
-              <Button size="sm" onClick={applySync} disabled={syncBusy}>Apply auto prices</Button>
+              <Button size="sm" onClick={applySync} disabled={syncBusy}>Apply auto prices (manual kept)</Button>
               <Button size="sm" variant="outline" onClick={() => setSyncDiff(null)}>Cancel</Button>
             </div>
           </Card>
         )}
         {(() => { const unpriced = pricingRows.filter((r) => !(r.input > 0 || r.output > 0 || r.cache > 0 || r.cacheCreation > 0 || r.legacyRequest > 0)); return unpriced.length > 0 ? (
-          <Card className="border-amber-500/40 bg-amber-500/5 p-4 text-sm">
-            <span className="font-medium text-amber-500">Unpriced models ({unpriced.length}):</span>{" "}
-            <span className="font-mono text-xs">{unpriced.map((r) => r.model).join(", ")}</span>
+          <Card className="border-warning/40 bg-warning-tint p-4 text-sm">
+            <span className="font-medium text-warning">Unpriced models ({unpriced.length}):</span>{" "}
+            <span className="inline-flex flex-wrap gap-1">{unpriced.map((r) => <button key={r.model} type="button" onClick={() => setSearchQuery(r.model)} className="rounded-full bg-warning-tint px-2 py-0.5 font-mono text-xs text-warning underline-offset-2 hover:underline">{r.model}</button>)}</span>
             <span className="text-muted-foreground"> — requests to these models cost $0 until you enter rates. Volume prices are USD per 1M tokens; request mode is USD per request. Example shown per row: 1k input + 500 cached + 500 output.</span>
           </Card>) : null; })()}
         {editMode === "cards" ? (
@@ -1006,7 +1026,7 @@ export function Pricing() {
                       <div className="flex items-start justify-between gap-3">
                         <div className="flex-1 min-w-0">
                           <div className="flex items-center gap-2">
-                            <span className="font-medium font-mono truncate">{card.model}</span>
+                            <span className="font-medium font-mono truncate" title={card.model}>{card.model}</span><span className={cn("rounded-full px-2 py-0.5 text-[11px] font-medium", card.isCustomized ? "bg-primary-tint text-primary-hover dark:text-primary" : "bg-surface-2 text-muted-foreground")}>{card.isCustomized ? "Manual" : "Unpriced"}</span>
                             <span
                               className={cn(
                                 "w-2 h-2 rounded-full flex-shrink-0",
@@ -1028,7 +1048,7 @@ export function Pricing() {
                               size="sm"
                               className={cn(
                                 "h-6 px-2 text-xs shadow-none! bg-transparent! text-muted-foreground",
-                                card.billingMode === option.value && "bg-green-500/5! text-green-600",
+                                card.billingMode === option.value && "bg-success/5! text-success",
                               )}
                               onClick={() => updateBillingMode(card.model, option.value)}
                             >
@@ -1060,7 +1080,7 @@ export function Pricing() {
                     <div className="hidden md:flex md:items-center md:gap-4">
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center gap-2">
-                          <span className="font-medium font-mono truncate">{card.model}</span>
+                          <span className="font-medium font-mono truncate" title={card.model}>{card.model}</span><span className={cn("rounded-full px-2 py-0.5 text-[11px] font-medium", card.isCustomized ? "bg-primary-tint text-primary-hover dark:text-primary" : "bg-surface-2 text-muted-foreground")}>{card.isCustomized ? "Manual" : "Unpriced"}</span>
                           <span
                             className={cn(
                               "w-2 h-2 rounded-full flex-shrink-0",
@@ -1088,7 +1108,7 @@ export function Pricing() {
                             size="sm"
                             className={cn(
                               "h-6 px-2 text-xs shadow-none! bg-transparent! text-muted-foreground",
-                              card.billingMode === option.value && "bg-green-500/5! text-green-600",
+                              card.billingMode === option.value && "bg-success/5! text-success",
                             )}
                             onClick={() => updateBillingMode(card.model, option.value)}
                           >

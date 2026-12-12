@@ -829,7 +829,7 @@ export function ApiTest() {
                 onClick={handleCopyRawResponse}
               >
                 {copiedTarget === 'raw-response' ? (
-                  <Check aria-hidden="true" className="text-emerald-500" />
+                  <Check aria-hidden="true" className="text-success" />
                 ) : (
                   <Copy aria-hidden="true" />
                 )}
@@ -983,7 +983,7 @@ export function ApiTest() {
                     onClick={() => void copyWithFeedback('request-body', requestBody)}
                   >
                     {copiedTarget === 'request-body' ? (
-                      <Check aria-hidden="true" className="text-emerald-500" />
+                      <Check aria-hidden="true" className="text-success" />
                     ) : (
                       <Copy aria-hidden="true" />
                     )}
@@ -1045,7 +1045,7 @@ export function ApiTest() {
                     onClick={handleCopyMessages}
                   >
                     {copiedTarget === 'conversation' ? (
-                      <Check aria-hidden="true" className="text-emerald-500" />
+                      <Check aria-hidden="true" className="text-success" />
                     ) : (
                       <Copy aria-hidden="true" />
                     )}
@@ -1184,7 +1184,7 @@ export function ApiTest() {
                                   {copiedTarget === copyTargetId ? (
                                     <Check
                                       aria-hidden="true"
-                                      className={isUser ? 'text-primary-foreground' : 'text-emerald-500'}
+                                      className={isUser ? 'text-primary-foreground' : 'text-success'}
                                     />
                                   ) : (
                                     <Copy aria-hidden="true" />

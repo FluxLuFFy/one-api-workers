@@ -172,9 +172,9 @@ const DetailRow = ({
   const text = formatDetailValue(value);
   const toneClassName =
     tone === "success"
-      ? "text-emerald-600 dark:text-emerald-400"
+      ? "text-success text-success"
       : tone === "danger"
-        ? "text-rose-600 dark:text-rose-400"
+        ? "text-destructive dark:text-destructive"
         : tone === "subtle"
           ? "text-muted-foreground"
           : "text-foreground";
@@ -442,8 +442,8 @@ export function UsageLogs() {
                           <span
                             className={cn(
                               item.result === "success"
-                                ? "text-emerald-600 dark:text-emerald-400"
-                                : "text-rose-600 dark:text-rose-400",
+                                ? "text-success text-success"
+                                : "text-destructive dark:text-destructive",
                             )}
                           >
                             {item.result === "success" ? t('usageLogs.success') : t('usageLogs.failure')}
@@ -655,7 +655,7 @@ export function UsageLogs() {
                 </div>
 
                 {selectedItem.result !== "success" && selectedItem.errorSummary && (
-                  <div className="break-all p-3 text-xs leading-5 text-red-500 bg-red-50/50 border border-red-200 rounded-sm">
+                  <div className="break-all p-3 text-xs leading-5 text-destructive bg-destructive/50 border border-destructive rounded-sm">
                     {formatDetailValue(selectedItem.errorSummary)}
                   </div>
                 )}

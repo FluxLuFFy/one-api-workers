@@ -328,11 +328,11 @@ export function SystemSettings() {
                 <div>
                   <h3 className="font-bold tracking-tight">{t('settings.telegramSecurity')}</h3>
                   {!normalizedSystemConfig.adminSecurity.enabled && telegramConfigComplete ? (
-                    <p className="text-sm text-amber-600 dark:text-amber-300">
+                    <p className="text-sm text-warning dark:text-warning">
                       {t('settings.telegramNeedTest')}
                     </p>
                   ) : telegramSecurityVerified ? (
-                    <p className="text-sm text-green-600 dark:text-green-300">{t('settings.telegramVerified')}</p>
+                    <p className="text-sm text-success text-success">{t('settings.telegramVerified')}</p>
                   ) : (
                     <p className="text-sm text-muted-foreground">{t('settings.telegramNotVerified')}</p>
                   )}

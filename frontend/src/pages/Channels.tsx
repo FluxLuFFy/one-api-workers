@@ -1496,7 +1496,7 @@ export function Channels({ createMode = false, editRoute = false }: { createMode
                           modelTooltipText,
                           "px-2 py-0.5 rounded bg-primary/10 text-primary text-xs",
                         )}
-                        <span className="px-2 py-0.5 rounded bg-amber-500/10 text-amber-600 text-xs">
+                        <span className="px-2 py-0.5 rounded bg-warning/10 text-warning text-xs">
                           Priority {config.weight ?? 0}
                         </span>
                         <span className={cn("px-2 py-0.5 rounded text-xs",
@@ -1547,7 +1547,7 @@ export function Channels({ createMode = false, editRoute = false }: { createMode
                             className={cn("h-2 w-2 shrink-0 rounded-full",
                               healthByKey[channel.key] === "ok" ? "bg-success"
                               : healthByKey[channel.key] === "fail" ? "bg-destructive"
-                              : isEnabled ? "bg-emerald-400/70" : "bg-zinc-500")}
+                              : isEnabled ? "bg-success/70" : "bg-zinc-500")}
                           />
                           {config.name}
                         </div>
@@ -1582,7 +1582,7 @@ export function Channels({ createMode = false, editRoute = false }: { createMode
                         <Button variant="ghost" size="sm" className="h-6 w-6 px-0" aria-label="Lower priority"
                           disabled={(config.weight ?? 0) <= 0 || priorityMutation.isPending}
                           onClick={() => priorityMutation.mutate({ channel, weight: (config.weight ?? 0) - 1 })}>−</Button>
-                        <span className="text-amber-600 bg-amber-500/10 px-2 h-6 rounded-full flex items-center justify-center font-medium">
+                        <span className="text-warning bg-warning/10 px-2 h-6 rounded-full flex items-center justify-center font-medium">
                           P{config.weight ?? 0}
                         </span>
                         <Button variant="ghost" size="sm" className="h-6 w-6 px-0" aria-label="Raise priority"

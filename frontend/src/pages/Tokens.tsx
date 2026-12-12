@@ -24,7 +24,6 @@ import {
   FileText,
   Key,
   ArrowLeft,
-  Check,
   MoreHorizontal,
   AlertCircle,
   Search,
@@ -39,6 +38,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Progress } from "@/components/ui/progress";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { useTranslation } from "react-i18next";
+import { StickySaveBar } from "@/components/ui/action-bar";
 
 type EditMode = "form" | "json";
 const UNLIMITED_TOKEN_QUOTA = -1;
@@ -117,6 +117,7 @@ export function Tokens({ createMode = false, editRoute = false }: { createMode?:
   const [selectedChannels, setSelectedChannels] = useState<string[]>([]);
   const [searchQuery, setSearchQuery] = useState("");
   const [openMenu, setOpenMenu] = useState<string | null>(null);
+  const [savedSnapshot, setSavedSnapshot] = useState("");
   const [pendingConfirm, setPendingConfirm] = useState<{ type: "delete" | "reset"; key: string } | null>(null);
   const initializedRouteRef = useRef<string | null>(null);
 
@@ -168,6 +169,7 @@ export function Tokens({ createMode = false, editRoute = false }: { createMode?:
     setJsonValue(JSON.stringify(normalizedConfig, null, 2));
     setSelectedChannels(normalizedConfig.channel_keys);
     setQuotaInputValue(formatQuotaInputValue(normalizedConfig.total_quota, displayDecimals));
+    setSavedSnapshot(JSON.stringify({ f: normalizedConfig, k: token.key, c: normalizedConfig.channel_keys }));
     setView("form");
   }, [displayDecimals]);
 
@@ -680,7 +682,7 @@ export function Tokens({ createMode = false, editRoute = false }: { createMode?:
               {/* Basic Info */}
               <Card>
                 <CardContent className="p-5">
-                  <h3 className="font-medium mb-4">{t('tokens.basicInfo')}</h3>
+                  <h3 className="mb-4 text-base font-semibold">1 · Identity</h3>
                   <div className="space-y-4">
                     <div className="space-y-2">
                       <Label className="text-sm">
@@ -701,7 +703,7 @@ export function Tokens({ createMode = false, editRoute = false }: { createMode?:
                 <CardContent className="p-5">
                   <div className="flex items-center justify-between mb-4">
                     <div>
-                      <h3 className="font-medium">{t('tokens.channelAccess')}</h3>
+                      <h3 className="text-base font-semibold">2 · Scope — channel access</h3><p className="text-sm text-muted-foreground">Leave empty to allow every enabled channel.</p>
                       <p className="text-sm text-muted-foreground">
                         {selectedChannels.length === 0
                           ? t('tokens.channelAccessAll')
@@ -744,7 +746,7 @@ export function Tokens({ createMode = false, editRoute = false }: { createMode?:
               {/* Quota */}
               <Card>
                 <CardContent className="p-5">
-                  <h3 className="font-medium mb-1">{t('tokens.quota')}</h3>
+                  <h3 className="mb-1 text-base font-semibold">3 · Limits — quota</h3>
                   <p className="text-sm text-muted-foreground mb-4">{t('tokens.quotaHint')}</p>
                   <div className="space-y-4">
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-center">
@@ -785,7 +787,7 @@ export function Tokens({ createMode = false, editRoute = false }: { createMode?:
                           setQuotaInputValue(formatQuotaInputValue(value, displayDecimals));
                         }}
                         className="h-10 items-center flex-nowrap"
-                        buttonClassName="h-full w-full text-sm data-[state=on]:bg-green-100! data-[state=on]:text-white"
+                        buttonClassName="h-full w-full text-sm data-[state=on]:bg-success! data-[state=on]:text-white"
                       />
                     </div>
                   </div>
@@ -795,7 +797,7 @@ export function Tokens({ createMode = false, editRoute = false }: { createMode?:
               {/* Rate limits, budgets, cache, guardrails */}
               <Card>
                 <CardContent className="p-5">
-                  <h3 className="font-medium mb-1">Rate limits & budgets</h3>
+                  <h3 className="mb-1 text-base font-semibold">Rate limits & budgets</h3><p className="mb-4 text-sm text-muted-foreground">RPM = requests per minute, TPM = tokens per minute. Budgets cap spend per day/month in USD. Leave blank for no limit.</p>
                   <p className="text-sm text-muted-foreground mb-4">Leave blank for no limit. Budgets are USD caps checked before each request; alerts POST to your webhook at 80% and 100%.</p>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     {([
@@ -841,24 +843,10 @@ export function Tokens({ createMode = false, editRoute = false }: { createMode?:
           )}
 
           {/* Actions */}
-          <div className="flex items-center justify-end gap-3 pt-2">
-            <Button variant="outline" onClick={closeForm}>
-              {t('common.cancel')}
-            </Button>
-            <Button onClick={handleSave} disabled={saveMutation.isPending}>
-              {saveMutation.isPending ? (
-                <>
-                  <RefreshCw className="h-4 w-4 mr-2 animate-spin" />
-                  {t('common.saving')}
-                </>
-              ) : (
-                <>
-                  <Check className="h-4 w-4 mr-2" />
-                  {t('tokens.saveToken')}
-                </>
-              )}
-            </Button>
-          </div>
+          <StickySaveBar dirty={view === "form" && savedSnapshot !== "" && JSON.stringify({ f: formData, k: tokenKey, c: selectedChannels }) !== savedSnapshot}>
+            <Button variant="outline" onClick={closeForm}>{t('common.cancel')}</Button>
+            <Button onClick={handleSave} loading={saveMutation.isPending}>{saveMutation.isPending ? t('common.saving') : t('common.save')}</Button>
+          </StickySaveBar>
         </div>
       </div>
     </div>

@@ -33,11 +33,11 @@ and verified, **partial** = started/inconsistent, **todo** = not fixed.
 | 4 | Buttons & Actions (181–240) | 34 | 18 | 8 | Phase 1 Button/ActionBar, all pages |
 | 5 | Forms & Inputs (241–300) | 30 | 20 | 10 | Phase 1 FormField + Phases 4–7 forms |
 | 6 | Channels (301–360) | 42 | 12 | 6 | Phase 4 channels list/form split |
-| 7 | Tokens/Pricing/Settings (361–420) | 6 | 16 | 38 | Phase 5 tokens/pricing, Phase 7 settings |
-| 8 | Analytics & Data (421–480) | 7 | 18 | 35 | Phase 3 overview/analytics, Phase 7 logs |
+| 7 | Tokens/Pricing/Settings (361–420) | 34 | 18 | 8 | Phase 5 tokens/pricing, Phase 7 settings |
+| 8 | Analytics & Data (421–480) | 38 | 15 | 7 | Phase 3 overview/analytics, Phase 7 logs |
 | 9 | Playground (481–540) | 8 | 14 | 38 | Phase 6 playground rebuild |
 | 10 | States/Feedback/Polish (541–600) | 28 | 20 | 12 | Phase 1 states + Phase 8 polish |
-| | **Total** | **273** | **162** | **165** | **600 accounted** |
+| | **Total** | **332** | **157** | **111** | **600 accounted** |
 
 Already done (do not re-plan as new): form hydration/deleted-text fix, draft-text
 numeric/list inputs, playground auto-select token+Deep and selection survival,
@@ -280,3 +280,4 @@ Final sign-off only when matrix = 600 done and Deep + Bansos still answering.
 
 ## Progress log
 - 2026-12-12 Phases 0+1+2+4 deployed+verified (tokens/format/primitives/shell/channels clean names+name-host presets+sticky save). Channels kept in-file (split deviation, UX specs applied) to avoid regressions. Bundle: zero "OpenAI Responses".
+- Phases 3+5 preview-only (prod deploy stopped per Nihal; preview one-api-preview.drsudo.workers.dev). Phases 0+1+2+4 had already gone to prod before the stop order.

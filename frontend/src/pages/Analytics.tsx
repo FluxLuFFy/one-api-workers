@@ -12,7 +12,6 @@ import { TrendBarChart } from "@/components/analytics/TrendBarChart";
 import { PageContainer } from "@/components/ui/page-container";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { Select } from "@/components/ui/select";
 import { useBillingConfig } from "@/hooks/use-billing-config";
 import { readScopedCache, writeScopedCache } from "@/lib/local-cache";
 import { cn, formatCompactNumber, formatCurrency } from "@/lib/utils";
@@ -25,15 +24,14 @@ import { Separator } from "@/components/ui/separator";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { SegmentedControl } from "@/components/ui/page-header";
+import { ErrorState, EmptyState } from "@/components/ui/empty-state";
+import { Badge } from "@/components/ui/badge";
+import { Link } from "react-router-dom";
+import { formatLatency } from "@/lib/format";
 
 const formatPercent = (value: number): string => `${(value * 100).toFixed(1)}%`;
 
-const formatDuration = (value: number): string => {
-  if (value >= 1000) {
-    return `${(value / 1000).toFixed(1)} s`;
-  }
-  return `${Math.round(value)} ms`;
-};
 
 const ANALYTICS_RANGE_CACHE_KEY = "analytics:selected-range";
 
@@ -279,15 +277,7 @@ export function Analytics() {
       description={t('analytics.description')}
       actions={
         <div className="flex items-center gap-2">
-          <div className="w-28">
-            <Select className="h-9" value={range} onChange={(event) => setRange(event.target.value as AnalyticsRange)}>
-              {RANGE_OPTIONS.map((option) => (
-                <option key={option.value} value={option.value}>
-                  {option.label}
-                </option>
-              ))}
-            </Select>
-          </div>
+<SegmentedControl ariaLabel="Time range" value={range} options={RANGE_OPTIONS} onChange={setRange} />
           <Button variant="outline" size="sm" onClick={handleRefresh} disabled={isFetching}>
             <RefreshCw className={cn("h-4 w-4", isFetching && "animate-spin")} />
           </Button>
@@ -295,25 +285,34 @@ export function Analytics() {
       }
     >
       <div className="space-y-6">
+        <div className="flex flex-wrap items-center gap-3">
+          <span className="text-xs text-muted-foreground">Updated {overviewQuery.dataUpdatedAt ? new Date(overviewQuery.dataUpdatedAt).toLocaleTimeString() : "—"} · auto-refresh 30s</span>
+          <div className="ml-auto flex flex-wrap gap-3">
+            <Button variant="outline" asChild><Link to="/channels/new">Add channel</Link></Button>
+            <Button variant="outline" asChild><Link to="/tokens/new">Create token</Link></Button>
+            <Button asChild><Link to="/api-test">Playground</Link></Button>
+          </div>
+        </div>
+        {overviewQuery.isError && !overview && <ErrorState description="Could not load usage stats." onRetry={() => overviewQuery.refetch()} />}
         <div className="grid grid-cols-2 gap-4 xl:grid-cols-4">
           <Card>
             <CardHeader className="pb-2">
               <CardDescription className="flex items-center gap-2"><LinkIcon className="h-3.5 w-3.5 text-primary" />Channels</CardDescription>
-              <CardTitle className="text-3xl">{inventory.loading ? <Skeleton className="h-9 w-14" /> : inventory.channelCount}</CardTitle>
+              <CardTitle className="tabular text-[28px] leading-9">{inventory.loading ? <Skeleton className="h-9 w-14" /> : inventory.channelCount}</CardTitle>
             </CardHeader>
             <CardContent className="text-sm text-muted-foreground">{inventory.enabledChannels} enabled</CardContent>
           </Card>
           <Card>
             <CardHeader className="pb-2">
               <CardDescription className="flex items-center gap-2"><Key className="h-3.5 w-3.5 text-primary" />Tokens</CardDescription>
-              <CardTitle className="text-3xl">{inventory.loading ? <Skeleton className="h-9 w-14" /> : inventory.tokenCount}</CardTitle>
+              <CardTitle className="tabular text-[28px] leading-9">{inventory.loading ? <Skeleton className="h-9 w-14" /> : inventory.tokenCount}</CardTitle>
             </CardHeader>
             <CardContent className="text-sm text-muted-foreground">API keys issued</CardContent>
           </Card>
           <Card>
             <CardHeader className="pb-2">
               <CardDescription className="flex items-center gap-2"><Cpu className="h-3.5 w-3.5 text-primary" />Models</CardDescription>
-              <CardTitle className="text-3xl">{inventory.loading ? <Skeleton className="h-9 w-14" /> : inventory.models.length}</CardTitle>
+              <CardTitle className="tabular text-[28px] leading-9">{inventory.loading ? <Skeleton className="h-9 w-14" /> : inventory.models.length}</CardTitle>
             </CardHeader>
             <CardContent className="truncate text-sm text-muted-foreground" title={inventory.models.join(", ")}>
               {inventory.models.slice(0, 3).join(", ") || "No models configured"}
@@ -322,10 +321,10 @@ export function Analytics() {
           <Card>
             <CardHeader className="pb-2">
               <CardDescription className="flex items-center gap-2">
-                <span className={`h-2 w-2 rounded-full ${inventory.online ? "bg-emerald-400" : "bg-rose-400"}`} />
+                <span className={`h-2 w-2 rounded-full ${inventory.online ? "bg-success" : "bg-destructive"}`} />
                 Gateway status
               </CardDescription>
-              <CardTitle className="text-3xl">{inventory.online ? "Online" : "Degraded"}</CardTitle>
+              <CardTitle className="tabular text-[28px] leading-9">{inventory.online ? "Online" : "Degraded"}</CardTitle>
             </CardHeader>
             <CardContent className="flex items-center justify-between gap-2 text-sm text-muted-foreground">
               <span className="truncate font-mono text-xs">{GATEWAY_BASE_URL}</span>
@@ -336,57 +335,57 @@ export function Analytics() {
 
 
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-5">
-          <Card className="border-0">
+          <Card className="">
             <CardHeader className="pb-3">
               <CardDescription>{t('analytics.totalRequests')}</CardDescription>
-              <CardTitle className="text-3xl">{formatCompactNumber(overview?.totals.requests || 0)}</CardTitle>
+              <CardTitle className="tabular text-[28px] leading-9">{formatCompactNumber(overview?.totals.requests || 0)}</CardTitle>
             </CardHeader>
             <CardContent className="flex items-center justify-between text-sm text-muted-foreground">
               <span>{t('analytics.successCount', { count: formatCompactNumber(overview?.totals.successes || 0) })}</span>
-              <Activity className="h-4 w-4 text-sky-500" />
+              <Activity className="h-4 w-4 text-primary" />
             </CardContent>
           </Card>
 
-          <Card className="border-0">
+          <Card className="">
             <CardHeader className="pb-3">
               <CardDescription>{t('analytics.successRate')}</CardDescription>
-              <CardTitle className="text-3xl">{formatPercent(overview?.totals.successRate || 0)}</CardTitle>
+              <CardTitle className="tabular text-[28px] leading-9">{formatPercent(overview?.totals.successRate || 0)}</CardTitle>
             </CardHeader>
             <CardContent className="space-y-2 text-sm text-muted-foreground">
               <Progress value={(overview?.totals.successRate || 0) * 100} aria-label={t('analytics.successRate')} />
               <div className="flex items-center justify-between">
                 <span>{t('analytics.failureCount', { count: formatCompactNumber(overview?.totals.failures || 0) })}</span>
-                <ShieldCheck className="h-4 w-4 text-emerald-500" />
+                <ShieldCheck className="h-4 w-4 text-success" />
               </div>
             </CardContent>
           </Card>
 
-          <Card className="border-0">
+          <Card className="">
             <CardHeader className="pb-3">
               <CardDescription>{t('analytics.inputTokens')}</CardDescription>
-              <CardTitle className="text-3xl">{formatCompactNumber(overview?.totals.promptTokens || 0)}</CardTitle>
+              <CardTitle className="tabular text-[28px] leading-9">{formatCompactNumber(overview?.totals.promptTokens || 0)}</CardTitle>
             </CardHeader>
             <CardContent className="flex items-center justify-between text-sm text-muted-foreground">
               <span>{t('analytics.totalTokensCount', { count: formatCompactNumber(overview?.totals.totalTokens || 0) })}</span>
-              <DatabaseZap className="h-4 w-4 text-violet-500" />
+              <DatabaseZap className="h-4 w-4 text-primary" />
             </CardContent>
           </Card>
 
-          <Card className="border-0">
+          <Card className="">
             <CardHeader className="pb-3">
               <CardDescription>{t('analytics.outputTokens')}</CardDescription>
-              <CardTitle className="text-3xl">{formatCompactNumber(overview?.totals.completionTokens || 0)}</CardTitle>
+              <CardTitle className="tabular text-[28px] leading-9">{formatCompactNumber(overview?.totals.completionTokens || 0)}</CardTitle>
             </CardHeader>
             <CardContent className="flex items-center justify-between text-sm text-muted-foreground">
               <span>{formatCurrency(overview?.totals.totalCost || 0, displayDecimals)}</span>
-              <CircleDollarSign className="h-4 w-4 text-amber-500" />
+              <CircleDollarSign className="h-4 w-4 text-warning" />
             </CardContent>
           </Card>
 
-          <Card className="border-0">
+          <Card className="">
             <CardHeader className="pb-3">
               <CardDescription>{t('analytics.avgLatency')}</CardDescription>
-              <CardTitle className="text-3xl">{formatDuration(overview?.totals.avgLatencyMs || 0)}</CardTitle>
+              <CardTitle className="tabular text-[28px] leading-9">{formatLatency(overview?.totals.avgLatencyMs || 0)}</CardTitle>
             </CardHeader>
             <CardContent className="flex items-center justify-between text-sm text-muted-foreground">
               <span>{RANGE_OPTIONS.find((option) => option.value === range)?.label}</span>
@@ -396,17 +395,17 @@ export function Analytics() {
         </div>
 
         <div className="grid grid-cols-2 gap-4 xl:grid-cols-4">
-          <Card className="border-0"><CardHeader className="pb-2"><CardDescription>Cost split (input / output)</CardDescription>
-            <CardTitle className="text-2xl">{formatCurrency(overview?.totals.inputCost || 0, displayDecimals)} / {formatCurrency(overview?.totals.outputCost || 0, displayDecimals)}</CardTitle></CardHeader>
+          <Card className=""><CardHeader className="pb-2"><CardDescription>Cost split (input / output)</CardDescription>
+            <CardTitle className="tabular text-[22px] leading-8">{formatCurrency(overview?.totals.inputCost || 0, displayDecimals)} / {formatCurrency(overview?.totals.outputCost || 0, displayDecimals)}</CardTitle></CardHeader>
             <CardContent className="text-sm text-muted-foreground">Total {formatCurrency(overview?.totals.totalCost || 0, displayDecimals)}</CardContent></Card>
-          <Card className="border-0"><CardHeader className="pb-2"><CardDescription>Cached tokens</CardDescription>
-            <CardTitle className="text-2xl">{formatCompactNumber(overview?.totals.cachedTokens || 0)}</CardTitle></CardHeader>
+          <Card className=""><CardHeader className="pb-2"><CardDescription>Cached tokens</CardDescription>
+            <CardTitle className="tabular text-[22px] leading-8">{formatCompactNumber(overview?.totals.cachedTokens || 0)}</CardTitle></CardHeader>
             <CardContent className="space-y-2 text-sm text-muted-foreground"><Progress value={(overview?.totals.cacheHitRate || 0) * 100} aria-label="Cache hit rate" /><div>{formatPercent(overview?.totals.cacheHitRate || 0)} of input · write {formatCompactNumber(overview?.totals.cacheCreationTokens || 0)}</div></CardContent></Card>
-          <Card className="border-0"><CardHeader className="pb-2"><CardDescription>Cache cost / saved</CardDescription>
-            <CardTitle className="text-2xl">{formatCurrency((overview?.totals.cacheCost || 0) + (overview?.totals.cacheCreationCost || 0), displayDecimals)}</CardTitle></CardHeader>
+          <Card className=""><CardHeader className="pb-2"><CardDescription>Cache cost / saved</CardDescription>
+            <CardTitle className="tabular text-[22px] leading-8">{formatCurrency((overview?.totals.cacheCost || 0) + (overview?.totals.cacheCreationCost || 0), displayDecimals)}</CardTitle></CardHeader>
             <CardContent className="text-sm text-muted-foreground">Saved by cache {formatCurrency(overview?.totals.cacheSavings || 0, displayDecimals)} · {formatCompactNumber(overview?.totals.cacheHits || 0)} response-cache hits</CardContent></Card>
-          <Card className="border-0"><CardHeader className="pb-2"><CardDescription>Unpriced requests</CardDescription>
-            <CardTitle className="text-2xl">{formatCompactNumber(overview?.totals.unpricedRequests || 0)}</CardTitle></CardHeader>
+          <Card className=""><CardHeader className="pb-2"><CardDescription className="flex items-center gap-2">Unpriced requests {(overview?.totals.unpricedRequests || 0) > 0 && <Badge variant="warning">needs pricing</Badge>}</CardDescription>
+            <CardTitle className="tabular text-[22px] leading-8">{formatCompactNumber(overview?.totals.unpricedRequests || 0)}</CardTitle></CardHeader>
             <CardContent className="text-sm text-muted-foreground">{(overview?.totals.unpricedRequests || 0) > 0 ? "Set model prices in Pricing — these cost $0" : "All successful requests priced"}</CardContent></Card>
         </div>
 
@@ -417,10 +416,10 @@ export function Analytics() {
               ["Last 7 days", overview.windows.last7Days],
               ["Last 30 days", overview.windows.last30Days],
             ] as const).map(([label, windowTotals]) => (
-              <Card key={label} className="border-0">
+              <Card key={label} className="">
                 <CardHeader className="pb-2">
                   <CardDescription>{label}</CardDescription>
-                  <CardTitle className="text-2xl">
+                  <CardTitle className="tabular text-[22px] leading-8">
                     {formatCompactNumber(windowTotals.requests)} requests
                   </CardTitle>
                 </CardHeader>
@@ -435,10 +434,7 @@ export function Analytics() {
         )}
 
         {!trend || trend.points.length === 0 ? (
-          <Card className="border-0 flex flex-col items-center justify-center py-16">
-            <p className="text-sm font-medium">{t('analytics.noTrendData')}</p>
-            <p className="mt-1 text-sm text-muted-foreground">{t('analytics.noTrendDataHint')}</p>
-          </Card>
+<Card><EmptyState title={t('analytics.noTrendData')} description={t('analytics.noTrendDataHint')} /></Card>
         ) : (
           <TrendBarChart points={trend.points} range={range} displayDecimals={displayDecimals} />
         )}

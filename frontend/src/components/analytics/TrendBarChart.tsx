@@ -87,7 +87,7 @@ export function TrendBarChart({
                         <div className="text-[10px] text-muted-foreground">Total Cost</div>
                         <div className="text-xs font-semibold text-foreground">{formatCurrency(point.totalCost, displayDecimals)}</div>
                       </div>
-                      <div className="absolute inset-0 ring-1 ring-sky-400/0 transition-all duration-300 group-focus-visible:ring-sky-400/30" />
+                      <div className="absolute inset-0 ring-1 ring-primary/0 transition-all duration-300 group-focus-visible:ring-primary/30" />
                       <div
                         className="relative z-10 w-full bg-primary/80 transition-all duration-300 group-hover:bg-primary group-focus-visible:bg-primary"
                         style={{ height: `${barHeight}%` }}
