@@ -1,5 +1,5 @@
 import { Card, CardContent } from "@/components/ui/card";
-import { Globe, Gauge, BarChart3, Shield, Zap, ArrowRight, Sparkles } from "lucide-react";
+import { Globe, Gauge, BarChart3, Shield, ArrowRight, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useAuthStore } from "@/store/auth";
 import { useTranslation } from "react-i18next";
@@ -52,7 +52,7 @@ export function Dashboard() {
               <Sparkles className="h-3.5 w-3.5" />
               <span>{t('dashboard.tagline')}</span>
             </div>
-            <h1 className="text-4xl md:text-5xl lg:text-[3.5rem] font-bold tracking-tight leading-[1.1] mb-5">
+            <h1 className="mb-5 text-[30px] font-semibold leading-[38px] tracking-tight md:text-4xl md:leading-[44px]">
               {t('dashboard.heroTitle')}
             </h1>
             <p className="text-lg md:text-xl text-muted-foreground leading-relaxed mb-8 max-w-2xl whitespace-pre-line">
@@ -82,7 +82,7 @@ export function Dashboard() {
             {features.map((feature) => (
               <Card
                 key={feature.title}
-                className="group hover-lift overflow-hidden"
+                className="overflow-hidden"
               >
                 <CardContent className="p-6 relative">
                   <div className="relative">
@@ -129,21 +129,6 @@ export function Dashboard() {
           </CardContent>
         </Card>
 
-        {/* Supported Providers */}
-        <div className="text-center py-4">
-          <p className="text-xs text-muted-foreground/60 uppercase tracking-wider mb-4">{t('dashboard.supportedEndpoints')}</p>
-          <div className="flex items-center justify-center gap-6 flex-wrap text-muted-foreground/40">
-            {["OpenAI", "OpenAI Responses", "Claude", "Gemini", "Azure OpenAI"].map((name) => (
-              <div
-                key={name}
-                className="flex items-center gap-2 text-sm font-medium hover:text-muted-foreground transition-colors"
-              >
-                <Zap className="h-3.5 w-3.5" />
-                {name}
-              </div>
-            ))}
-          </div>
-        </div>
       </div>
     </div>
   );

@@ -39,7 +39,7 @@ export const applyThemeMode = (mode: ThemeMode): void => {
   document.documentElement.style.colorScheme = dark ? "dark" : "light";
   document
     .querySelector('meta[name="theme-color"]')
-    ?.setAttribute("content", dark ? "#08090a" : "#f4f4f6");
+    ?.setAttribute("content", dark ? "#0c0e12" : "#f9fafb");
 };
 
 const MODES: Array<{ mode: ThemeMode; label: string; icon: typeof Sun }> = [

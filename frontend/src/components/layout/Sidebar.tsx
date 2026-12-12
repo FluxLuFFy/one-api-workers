@@ -53,6 +53,7 @@ const navItemDefs: NavItem[] = [
 ];
 
 const groupOrder: NavGroup[] = ["overview", "management", "tools", "system"];
+const groupLabels: Record<NavGroup, string> = { overview: "Overview", management: "Gateway", tools: "Gateway", system: "System" };
 
 interface SidebarProps {
   className?: string;
@@ -105,10 +106,10 @@ export function Sidebar({
         onClick={() => onNavigate?.()}
         title={collapsed ? title : undefined}
         className={cn(
-          "group relative flex items-center gap-3 px-3 py-2 rounded-md text-[13px] font-medium transition-all duration-150",
+          "group relative flex min-h-11 items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors duration-150 lg:min-h-10",
           collapsed && "justify-center px-0 w-10 h-10 mx-auto",
           isActive
-            ? "bg-[#f9f5ff] text-[#6941c6] dark:bg-primary/15 dark:text-foreground [&_svg]:text-primary"
+            ? "bg-primary-tint text-primary-hover dark:text-foreground [&_svg]:text-primary"
             : "text-muted-foreground hover:text-foreground hover:bg-muted/80",
         )}
       >
@@ -140,7 +141,7 @@ export function Sidebar({
     <aside
       className={cn(
         "bg-card border-r flex flex-col h-full transition-all duration-300 ease-out",
-        collapsed ? "w-[68px]" : "w-60",
+        collapsed ? "w-[72px]" : "w-[260px]",
         className,
       )}
     >
@@ -189,7 +190,10 @@ export function Sidebar({
         <nav className="px-2.5 py-3">
           {groupOrder.map((group) => (
             <div key={group} className="space-y-1">
-              {group !== groupOrder[0] && <Separator className="my-3 bg-border/60" />}
+              {group === "system" && <Separator className="my-3 bg-border/60" />}
+              {!collapsed && group !== "tools" && (
+                <p className="px-3 pb-1 pt-3 text-xs font-semibold uppercase tracking-wider text-text-3">{groupLabels[group]}</p>
+              )}
               {groupedNavItems[group].map((item) => (
                 <NavLink key={item.href} item={item} />
               ))}
@@ -270,7 +274,7 @@ export function Sidebar({
             <Avatar className="h-8 w-8"><AvatarFallback>AD</AvatarFallback></Avatar>
             <div className="min-w-0 leading-tight">
               <div className="truncate text-[13px] font-medium">Admin</div>
-              <div className="truncate text-xs text-muted-foreground">Gateway console</div>
+              <div className="truncate text-xs text-muted-foreground">Gateway console · v0.0.1</div>
             </div>
           </div>
         )}

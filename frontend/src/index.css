@@ -9,6 +9,18 @@
 @theme {
   /* Refined color system - Deep indigo theme */
   --color-background: #f9fafb;
+  --color-surface-2: #f2f4f7;
+  --color-surface-3: #eaecf0;
+  --color-text-2: #475467;
+  --color-text-3: #667085;
+  --color-text-disabled: #98a2b3;
+  --color-primary-hover: #6941c6;
+  --color-primary-active: #53389e;
+  --color-primary-tint: #f4f3ff;
+  --color-success-tint: #ecfdf3;
+  --color-warning-tint: #fffaeb;
+  --color-error-tint: #fef3f2;
+  --color-border-strong: #d0d5dd;
   --color-foreground: #101828;
   --color-card: hsl(0 0% 100%);
   --color-card-foreground: #101828;
@@ -32,19 +44,19 @@
   --color-accent-foreground: #101828;
 
   /* Destructive */
-  --color-destructive: hsl(0 84% 60%);
+  --color-destructive: #b42318;
   --color-destructive-foreground: hsl(0 0% 100%);
 
   /* Success */
-  --color-success: hsl(142 71% 45%);
+  --color-success: #067647;
   --color-success-foreground: hsl(0 0% 100%);
 
   /* Warning */
-  --color-warning: hsl(38 92% 50%);
+  --color-warning: #b54708;
   --color-warning-foreground: hsl(0 0% 100%);
 
   /* Info */
-  --color-info: hsl(199 89% 48%);
+  --color-info: #475467;
   --color-info-foreground: hsl(0 0% 100%);
 
   /* Border & Input */
@@ -75,35 +87,47 @@
 
 .dark {
   color-scheme: dark;
-  --color-background: #0c111d;
-  --color-foreground: #f2f2f4;
+  --color-background: #0c0e12;
+  --color-surface-2: #1f242f;
+  --color-surface-3: #2a303c;
+  --color-text-2: #cecfd2;
+  --color-text-3: #94969c;
+  --color-text-disabled: #61656c;
+  --color-primary-hover: #6941c6;
+  --color-primary-active: #53389e;
+  --color-primary-tint: rgba(127,86,217,.14);
+  --color-success-tint: rgba(18,183,106,.14);
+  --color-warning-tint: rgba(247,144,9,.14);
+  --color-error-tint: rgba(240,68,56,.14);
+  --color-border-strong: #3a4150;
+  --color-foreground: #f9fafb;
   --color-card: #161b26;
-  --color-card-foreground: #f2f2f4;
-  --color-popover: #1d2536;
-  --color-popover-foreground: #f2f2f4;
+  --color-card-foreground: #f9fafb;
+  --color-popover: #1f242f;
+  --color-popover-foreground: #f9fafb;
   --color-primary: #7f56d9;
   --color-primary-foreground: #ffffff;
-  --color-secondary: #1d2536;
-  --color-secondary-foreground: #ececf0;
+  --color-secondary: #1f242f;
+  --color-secondary-foreground: #cecfd2;
   --color-muted: #161b26;
-  --color-muted-foreground: #98a2b3;
-  --color-accent: #1d2536;
-  --color-accent-foreground: #f2f2f4;
-  --color-destructive: hsl(0 72% 55%);
+  --color-muted-foreground: #94969c;
+  --color-accent: #1f242f;
+  --color-accent-foreground: #f9fafb;
+  --color-destructive: #f97066;
   --color-destructive-foreground: #ffffff;
-  --color-success: hsl(142 65% 45%);
+  --color-success: #32d583;
   --color-success-foreground: #ffffff;
-  --color-warning: hsl(38 92% 50%);
+  --color-warning: #b54708;
   --color-warning-foreground: #ffffff;
-  --color-info: hsl(199 89% 48%);
+  --color-info: #475467;
   --color-info-foreground: #ffffff;
-  --color-border: #1f242f;
-  --color-input: #344054;
-  --color-ring: #9e77ed;
-  --color-sidebar: #0c111d;
-  --color-sidebar-foreground: #f2f2f4;
+  --color-border: #2a303c;
+  --color-input: #3a4150;
+  --color-ring: #7f56d9;
+  --color-sidebar: #0c0e12;
+  --color-sidebar-foreground: #f9fafb;
   --color-sidebar-muted: #161b26;
-  --color-sidebar-accent: #9e77ed;
+  --color-sidebar-accent: #7f56d9;
 }
 
 @layer base {
@@ -166,79 +190,6 @@
     background: hsl(220 9% 46% / 0.4);
   }
 
-  /* Glass morphism */
-  .glass {
-    backdrop-filter: blur(16px) saturate(180%);
-    background: hsl(0 0% 100% / 0.75);
-  }
-
-  .dark .glass {
-    background: hsl(224 50% 8% / 0.75);
-  }
-
-  /* Soft shadow */
-  .shadow-soft {
-    box-shadow:
-      0 0 0 1px hsl(220 9% 46% / 0.04),
-      0 1px 2px hsl(220 9% 46% / 0.04),
-      0 4px 8px -2px hsl(220 9% 46% / 0.06);
-  }
-
-  .dark .shadow-soft {
-    box-shadow:
-      0 0 0 1px hsl(0 0% 100% / 0.07),
-      0 1px 2px hsl(0 0% 0% / 0.35),
-      0 4px 8px -2px hsl(0 0% 0% / 0.25);
-  }
-
-  /* Animate in */
-  .animate-in {
-    animation: animate-in 0.3s cubic-bezier(0.16, 1, 0.3, 1);
-  }
-
-  @keyframes animate-in {
-    from {
-      opacity: 0;
-      transform: translateY(6px);
-    }
-    to {
-      opacity: 1;
-      transform: translateY(0);
-    }
-  }
-
-  /* Staggered animation children */
-  .stagger-children > * {
-    animation: animate-in 0.4s cubic-bezier(0.16, 1, 0.3, 1) both;
-  }
-  .stagger-children > *:nth-child(1) { animation-delay: 0ms; }
-  .stagger-children > *:nth-child(2) { animation-delay: 50ms; }
-  .stagger-children > *:nth-child(3) { animation-delay: 100ms; }
-  .stagger-children > *:nth-child(4) { animation-delay: 150ms; }
-  .stagger-children > *:nth-child(5) { animation-delay: 200ms; }
-  .stagger-children > *:nth-child(6) { animation-delay: 250ms; }
-
-  /* Hover lift */
-  .hover-lift {
-    transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.2s ease;
-  }
-
-  .hover-lift:hover {
-    transform: translateY(-2px);
-    box-shadow:
-      0 0 0 1px hsl(220 9% 46% / 0.04),
-      0 4px 12px hsl(220 9% 46% / 0.08),
-      0 12px 24px -4px hsl(220 9% 46% / 0.08);
-  }
-
-  .dark .hover-lift:hover {
-    box-shadow:
-      0 0 0 1px hsl(0 0% 100% / 0.03),
-      0 4px 12px hsl(0 0% 0% / 0.3),
-      0 12px 24px -4px hsl(0 0% 0% / 0.3);
-  }
-
-  .grid-pattern { background-image: none; }
 }
 
 /* Untitled UI direction: neutral greys, purple primary, subtle borders/shadows.
@@ -247,4 +198,20 @@
 @layer base {
   table { font-variant-numeric: tabular-nums; }
   thead th { position: sticky; top: 0; background: var(--color-card); z-index: 1; }
+}
+
+@layer base {
+  body { font-family: 'Inter Variable', Inter, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; font-size: 14px; line-height: 20px; -webkit-tap-highlight-color: transparent; }
+  code, pre, kbd, .font-mono { font-family: ui-monospace, 'JetBrains Mono', SFMono-Regular, Menlo, monospace; }
+  .tabular, table, input[type='number'] { font-variant-numeric: tabular-nums; }
+  @media (max-width: 767px) {
+    input, select, textarea { font-size: 16px !important; min-height: 44px; }
+    button, [role='button'] { min-height: 44px; }
+    button.h-8, button.h-9 { min-height: 44px; min-width: 44px; }
+  }
+  thead th { background: var(--color-surface-2); }
+}
+@layer utilities {
+  .pb-safe { padding-bottom: env(safe-area-inset-bottom); }
+  .shadow-xs { box-shadow: 0 1px 2px rgba(16,24,40,.05); }
 }

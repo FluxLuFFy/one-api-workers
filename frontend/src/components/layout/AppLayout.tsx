@@ -15,7 +15,8 @@ import { Button } from '@/components/ui/button'
 import { useAuthStore } from '@/store/auth'
 import { useToast } from '@/components/ui/use-toast'
 import { Alert, AlertDescription } from '@/components/ui/alert'
-import { Menu, RotateCcw, Search, Zap } from 'lucide-react'
+import { Eye, EyeOff, Menu, RotateCcw, Search, WifiOff, Zap } from 'lucide-react'
+import { useEffect } from 'react'
 import { CommandPalette } from '@/components/CommandPalette'
 import { ThemeToggle } from '@/components/ThemeToggle'
 import { parseUtcTimestamp } from '@/lib/utils'
@@ -37,6 +38,9 @@ export function AppLayout({ children }: AppLayoutProps) {
   const [authStep, setAuthStep] = useState<'token' | 'verification'>('token')
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [isMobileNavOpen, setIsMobileNavOpen] = useState(false)
+  const [showToken, setShowToken] = useState(false)
+  const [online, setOnline] = useState(() => navigator.onLine)
+  useEffect(() => { const on = () => setOnline(true); const off = () => setOnline(false); window.addEventListener('online', on); window.addEventListener('offline', off); return () => { window.removeEventListener('online', on); window.removeEventListener('offline', off) } }, [])
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false)
   const {
     startLogin,
@@ -173,11 +177,12 @@ export function AppLayout({ children }: AppLayoutProps) {
             <span className="font-semibold text-sm tracking-tight">One API on Workers</span>
           </div>
           <div className="hidden lg:block" />
+          {!online && <span role="status" className="flex items-center gap-1.5 rounded-full bg-warning-tint px-2.5 py-1 text-xs font-medium text-warning"><WifiOff className="h-3.5 w-3.5" /> Offline — showing cached data</span>}
           <div className="flex items-center gap-2">
             {isAuthenticated && !isAuthLoading && (
-              <button type="button" aria-label="Search (Ctrl+K)" className="flex h-9 w-9 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
+              <button type="button" aria-label="Search (Ctrl+K)" className="hidden h-9 items-center gap-2 rounded-lg border px-3 text-sm text-muted-foreground hover:bg-surface-2 hover:text-foreground md:flex"
                 onClick={() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true }))}>
-                <Search className="h-4 w-4" />
+                <Search className="h-4 w-4" /><span>Search</span><kbd className="rounded border bg-card px-1.5 py-0.5 font-mono text-[10px]">Ctrl K</kbd>
               </button>
             )}
             <ThemeToggle />
@@ -227,14 +232,21 @@ export function AppLayout({ children }: AppLayoutProps) {
               {authStep === 'token' ? (
                 <div className="space-y-2">
                   <Label className="block" htmlFor="adminToken">{t('auth.tokenLabel')}</Label>
+                  <div className="relative">
                   <Input
                     id="adminToken"
-                    type="password"
+                    type={showToken ? 'text' : 'password'}
+                    className="pr-11 font-mono"
                     placeholder={t('auth.tokenPlaceholder')}
                     value={adminToken}
                     onChange={(e) => setAdminToken(e.target.value)}
                     required
                   />
+                  <button type="button" aria-label={showToken ? 'Hide token' : 'Show token'} onClick={() => setShowToken((v) => !v)} className="absolute right-1 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-lg text-muted-foreground hover:text-foreground">
+                    {showToken ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  </button>
+                  </div>
+                  <p className="text-xs text-muted-foreground">Your session stays signed in on this device until you log out or it expires.</p>
                 </div>
               ) : (
                 <div className="space-y-2">
@@ -271,7 +283,7 @@ export function AppLayout({ children }: AppLayoutProps) {
               )}
             </div>
 
-            <DialogFooter className="mt-6 gap-2">
+            <DialogFooter className="mt-6 gap-3">
               <Button
                 type="button"
                 variant="outline"

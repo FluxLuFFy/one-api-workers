@@ -38,6 +38,8 @@ import { PageContainer } from "@/components/ui/page-container";
 import { Skeleton } from "@/components/ui/skeleton";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { useTranslation } from "react-i18next";
+import { providerLabel } from "@/lib/provider-labels";
+import { StickySaveBar } from "@/components/ui/action-bar";
 import i18n from "@/i18n";
 
 type EditMode = "form" | "json";
@@ -48,28 +50,21 @@ type ModelRow = { id: string; name: string; enabled: boolean; default_params?: J
 type FetchedModelCandidate = { id: string; label: string };
 
 const channelTypes = [
-  { value: "openai", label: "OpenAI" },
-  { value: "openai-responses", label: "OpenAI Responses" },
-  { value: "claude", label: "Claude" },
-  { value: "claude-to-openai", label: "Claude via OpenAI" },
-  { value: "gemini", label: "Gemini" },
-  { value: "openai-audio", label: "OpenAI Audio" },
-  { value: "azure-openai", label: "Azure OpenAI" },
-  { value: "azure-openai-audio", label: "Azure OpenAI Audio" },
-  { value: "azure-openai-responses", label: "Azure OpenAI Responses" },
-];
+  "openai", "openai-responses", "claude", "claude-to-openai", "gemini",
+  "openai-audio", "azure-openai", "azure-openai-audio", "azure-openai-responses",
+].map((value) => ({ value, label: providerLabel(value) }));
 
 type ProviderPreset = {
-  id: string; label: string; hint: string; type: ChannelConfig["type"];
-  endpoint: string; name: string; key: string; models: string[];
+  id: string; label: string; host: string; type: ChannelConfig["type"];
+  endpoint: string; name: string; key: string;
 };
 const providerPresets: ProviderPreset[] = [
-  { id: "openai", label: "OpenAI", hint: "api.openai.com · chat completions", type: "openai", endpoint: "https://api.openai.com/v1/", name: "OpenAI", key: "openai", models: ["gpt-4.1", "gpt-4.1-mini", "gpt-4o-mini"] },
-  { id: "openai-responses", label: "OpenAI Responses", hint: "api.openai.com · /v1/responses", type: "openai-responses", endpoint: "https://api.openai.com/v1/", name: "OpenAI Responses", key: "openai-responses", models: ["gpt-4.1", "gpt-4.1-mini"] },
-  { id: "anthropic", label: "Anthropic Claude", hint: "api.anthropic.com · /v1/messages", type: "claude", endpoint: "https://api.anthropic.com/v1/", name: "Claude", key: "claude", models: ["claude-sonnet-4-5", "claude-haiku-4-5"] },
-  { id: "gemini", label: "Google Gemini", hint: "generativelanguage.googleapis.com", type: "gemini", endpoint: "https://generativelanguage.googleapis.com/v1beta/openai/", name: "Gemini", key: "gemini", models: ["gemini-2.5-pro", "gemini-2.5-flash"] },
-  { id: "azure", label: "Azure OpenAI", hint: "your-resource.openai.azure.com · deployment names as models", type: "azure-openai", endpoint: "https://your-resource.openai.azure.com/", name: "Azure OpenAI", key: "azure", models: [] },
-  { id: "custom", label: "OpenAI-compatible custom", hint: "any gateway speaking /v1/chat/completions", type: "openai", endpoint: "", name: "", key: "", models: [] },
+  { id: "openai", label: "OpenAI Compatible", host: "api.openai.com", type: "openai", endpoint: "https://api.openai.com/v1/", name: "OpenAI", key: "openai" },
+  { id: "responses", label: "Responses API", host: "api.openai.com", type: "openai-responses", endpoint: "https://api.openai.com/v1/", name: "Responses", key: "responses" },
+  { id: "anthropic", label: "Anthropic", host: "api.anthropic.com", type: "claude", endpoint: "https://api.anthropic.com/v1/", name: "Anthropic", key: "anthropic" },
+  { id: "gemini", label: "Gemini", host: "generativelanguage.googleapis.com", type: "gemini", endpoint: "https://generativelanguage.googleapis.com/v1beta/openai/", name: "Gemini", key: "gemini" },
+  { id: "azure", label: "Azure OpenAI", host: "your-resource.openai.azure.com", type: "azure-openai", endpoint: "https://your-resource.openai.azure.com/", name: "Azure OpenAI", key: "azure" },
+  { id: "custom", label: "Custom endpoint", host: "your gateway host", type: "openai", endpoint: "", name: "", key: "" },
 ];
 
 const providerGroupOf = (config: ChannelConfig): string => {
@@ -616,6 +611,9 @@ export function Channels({ createMode = false, editRoute = false }: { createMode
   const [defaultParamsJsonValue, setDefaultParamsJsonValue] = useState("");
   const [defaultParamsJsonError, setDefaultParamsJsonError] = useState<string | null>(null);
   const [detectResult, setDetectResult] = useState<string | null>(null);
+  const [selectedPresetId, setSelectedPresetId] = useState<string | null>(null);
+  const [savedSnapshot, setSavedSnapshot] = useState("");
+  const [pendingClose, setPendingClose] = useState(false);
   const [healthByKey, setHealthByKey] = useState<Record<string, "ok" | "fail" | "unknown">>({});
   const [testingKey, setTestingKey] = useState<string | null>(null);
   const initializedRouteRef = useRef<string | null>(null);
@@ -649,8 +647,9 @@ export function Channels({ createMode = false, editRoute = false }: { createMode
     return result.error ? normalizeModels(formData.models) : result.models;
   };
 
-  const loadFormConfig = (config: ChannelConfig) => {
+  const loadFormConfig = (config: ChannelConfig, key = "") => {
     const normalizedConfig = normalizeChannelFormConfig(config);
+    setSavedSnapshot(JSON.stringify({ c: normalizedConfig, k: key, a: formatApiKeys(normalizedConfig.api_keys), m: buildRowsFromModels(normalizedConfig.models || []) }));
     setFormData(normalizedConfig);
     setApiKeysInput(formatApiKeys(normalizedConfig.api_keys));
     setModelRows(buildRowsFromModels(normalizedConfig.models || []));
@@ -663,7 +662,7 @@ export function Channels({ createMode = false, editRoute = false }: { createMode
     setEditingKey(channel.key);
     setChannelKey(channel.key);
     const rawConfig = parseChannelValue(channel);
-    const normalizedConfig = loadFormConfig(rawConfig);
+    const normalizedConfig = loadFormConfig(rawConfig, channel.key);
     setJsonValue(JSON.stringify(normalizedConfig, null, 2));
     setView("form");
   }, []);
@@ -844,18 +843,10 @@ export function Channels({ createMode = false, editRoute = false }: { createMode
   });
 
   const applyPreset = (preset: ProviderPreset) => {
-    const models = preset.models.map((id) => ({ id, name: id, enabled: true }));
-    setFormData((prev) => ({
-      ...prev,
-      type: preset.type,
-      endpoint: preset.endpoint,
-      name: prev.name || preset.name,
-      models,
-    }));
-    setModelRows(models.length ? buildRowsFromModels(models) : [createEmptyModelRow()]);
-    setModelJsonValue(serializeModels(models));
+    setSelectedPresetId(preset.id);
+    setFormData((prev) => ({ ...prev, type: preset.type, endpoint: preset.endpoint, name: prev.name || preset.name }));
     if (!channelKey && preset.key) setChannelKey(preset.key);
-    addToast(`${preset.label} preset applied — add your API key, then Save`, "success");
+    addToast(`${preset.label} preset applied — add your API key, then fetch models`, "success");
   };
 
   const fetchModelsMutation = useMutation({
@@ -943,6 +934,8 @@ export function Channels({ createMode = false, editRoute = false }: { createMode
     setDefaultParamsJsonValue("");
     setDefaultParamsJsonError(null);
     setEditingKey(null);
+    setSelectedPresetId(null);
+    setSavedSnapshot(JSON.stringify({ c: createDefaultChannelFormData(), k: "", a: "", m: [createEmptyModelRow()] }));
     setEditMode("form");
     setDetectResult(null);
   }, []);
@@ -977,7 +970,17 @@ export function Channels({ createMode = false, editRoute = false }: { createMode
     setView("list");
   }, [addToast, createMode, data, isLoading, isRouteEdit, navigate, openChannelForEdit, resetForm, routeKey, t]);
 
+  const formSnapshot = JSON.stringify({ c: formData, k: channelKey, a: apiKeysInput, m: modelRows, j: editMode === "json" ? jsonValue : "" });
+  const isDirty = view === "form" && savedSnapshot !== "" && formSnapshot !== savedSnapshot && !(editMode === "form" && formSnapshot.replace(/"j":""/, "") === savedSnapshot.replace(/"j":""/, ""));
+  useEffect(() => {
+    if (!isDirty) return;
+    const guard = (e: BeforeUnloadEvent) => { e.preventDefault(); };
+    window.addEventListener("beforeunload", guard);
+    return () => window.removeEventListener("beforeunload", guard);
+  }, [isDirty]);
+  const requestCloseForm = () => { if (isDirty) setPendingClose(true); else closeForm(); };
   const closeForm = () => {
+    setPendingClose(false);
     resetForm();
     setView("list");
 
@@ -1419,7 +1422,7 @@ export function Channels({ createMode = false, editRoute = false }: { createMode
                 const healthLabel = healthByKey[channel.key] === "ok" ? "Healthy"
                   : healthByKey[channel.key] === "fail" ? "Health check failed"
                   : isEnabled ? "Enabled · not tested" : "Disabled";
-                const modelChips = models.filter((model) => model.enabled !== false).slice(0, 6);
+                const modelChips = models.filter((model) => model.enabled !== false).slice(0, 3);
 
                 return (
                   <>
@@ -1497,8 +1500,8 @@ export function Channels({ createMode = false, editRoute = false }: { createMode
                           Priority {config.weight ?? 0}
                         </span>
                         <span className={cn("px-2 py-0.5 rounded text-xs",
-                          healthByKey[channel.key] === "ok" ? "bg-emerald-500/10 text-emerald-600"
-                          : healthByKey[channel.key] === "fail" ? "bg-rose-500/10 text-rose-600"
+                          healthByKey[channel.key] === "ok" ? "bg-success-tint text-success"
+                          : healthByKey[channel.key] === "fail" ? "bg-error-tint text-destructive"
                           : "bg-muted text-muted-foreground")}>
                           {healthLabel}
                         </span>
@@ -1520,8 +1523,8 @@ export function Channels({ createMode = false, editRoute = false }: { createMode
                             className={cn(
                               "mt-1 text-xs font-medium",
                               isEnabled
-                                ? "text-emerald-600 dark:text-emerald-400"
-                                : "text-amber-600 dark:text-amber-400",
+                                ? "text-success"
+                                : "text-warning",
                             )}
                           >
                             {isEnabled ? t("common.enabled") : t("common.disabled")}
@@ -1542,8 +1545,8 @@ export function Channels({ createMode = false, editRoute = false }: { createMode
                           <span
                             title={healthByKey[channel.key] === "ok" ? "Health check passed" : healthByKey[channel.key] === "fail" ? "Health check failed" : isEnabled ? "Enabled" : "Disabled"}
                             className={cn("h-2 w-2 shrink-0 rounded-full",
-                              healthByKey[channel.key] === "ok" ? "bg-emerald-400"
-                              : healthByKey[channel.key] === "fail" ? "bg-rose-400"
+                              healthByKey[channel.key] === "ok" ? "bg-success"
+                              : healthByKey[channel.key] === "fail" ? "bg-destructive"
                               : isEnabled ? "bg-emerald-400/70" : "bg-zinc-500")}
                           />
                           {config.name}
@@ -1662,7 +1665,7 @@ export function Channels({ createMode = false, editRoute = false }: { createMode
     <div className="p-4 md:p-6 lg:p-8 animate-in">
       <div className="max-w-4xl mx-auto">
         <div className="mb-6">
-          <Button variant="ghost" size="sm" className="mb-3 -ml-2 text-muted-foreground" onClick={closeForm}>
+          <Button variant="ghost" size="sm" className="mb-3 -ml-2 text-muted-foreground" onClick={requestCloseForm}>
             <ArrowLeft className="h-4 w-4 mr-1" />
             {t("common.back")}
           </Button>
@@ -1681,9 +1684,9 @@ export function Channels({ createMode = false, editRoute = false }: { createMode
           {!editingKey && editMode === "form" && (
             <Card>
               <CardContent className="p-5">
-                <h3 className="font-medium">Provider presets</h3>
+                <h3 className="text-base font-semibold">1 · Provider</h3>
                 <p className="text-sm text-muted-foreground mb-4">
-                  Pick a provider to prefill type, endpoint and starter models. You only add the API key.
+                  Pick a provider to prefill its type and endpoint. Then add your API key and fetch its models.
                 </p>
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
                   {providerPresets.map((preset) => (
@@ -1691,15 +1694,13 @@ export function Channels({ createMode = false, editRoute = false }: { createMode
                       key={preset.id}
                       type="button"
                       onClick={() => applyPreset(preset)}
-                      className="rounded-lg border bg-muted/20 px-3 py-2.5 text-left transition-colors hover:border-primary/50 hover:bg-muted/40"
+                      aria-pressed={selectedPresetId === preset.id}
+                      className={cn("min-h-11 rounded-lg border px-3 py-2.5 text-left transition-colors duration-150 hover:bg-surface-2",
+                        selectedPresetId === preset.id ? "border-primary bg-primary-tint" : "bg-card")}
                     >
-                      <span className="block text-sm font-medium">{preset.label}</span>
-                      <span className="mt-0.5 block text-xs text-muted-foreground">{preset.hint}</span>
-                      {preset.models.length > 0 && (
-                        <span className="mt-1 block truncate font-mono text-[11px] text-muted-foreground">
-                          {preset.models.join(", ")}
-                        </span>
-                      )}
+                      <span className="flex items-center justify-between text-sm font-medium">{preset.label}
+                        {selectedPresetId === preset.id && <Check className="h-4 w-4 text-primary" />}</span>
+                      <span className="mt-0.5 block break-all font-mono text-xs text-muted-foreground">{preset.host}</span>
                     </button>
                   ))}
                 </div>
@@ -1708,7 +1709,8 @@ export function Channels({ createMode = false, editRoute = false }: { createMode
           )}
           <Card>
             <CardContent className="p-5">
-              <h3 className="font-medium">{t("channels.channelKey")}</h3>
+              <h3 className="text-base font-semibold">2 · Connection</h3>
+              <p className="mt-3 text-sm font-medium">{t("channels.channelKey")}</p>
               <p className="text-sm text-muted-foreground mb-4">{t("channels.channelKeyDesc")}</p>
               <Input
                 value={channelKey}
@@ -1724,7 +1726,7 @@ export function Channels({ createMode = false, editRoute = false }: { createMode
             <>
               <Card>
                 <CardContent className="p-5">
-                  <h3 className="font-medium mb-4">{t("channels.basicInfo")}</h3>
+                  <h3 className="mb-4 text-base font-semibold">{t("channels.basicInfo")}</h3>
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     <div className="space-y-2">
                       <Label className="text-sm">
@@ -1759,11 +1761,12 @@ export function Channels({ createMode = false, editRoute = false }: { createMode
                           title={t("channels.autoCheckHint")}
                         >
                           <RefreshCw className={cn("h-4 w-4", detectMutation.isPending && "animate-spin")} />
-                          {t("channels.autoCheck")}
+                          Detect API type
                         </Button>
                       </div>
+                      <p className="text-xs text-muted-foreground">Probes the upstream to check whether it speaks chat completions or the Responses API.</p>
                       {detectResult && (
-                        <p className="text-xs text-muted-foreground">{detectResult}</p>
+                        <p role="status" className="rounded-lg bg-surface-2 px-3 py-2 text-xs">{detectResult}</p>
                       )}
                     </div>
                     <div className="space-y-2">
@@ -1779,16 +1782,16 @@ export function Channels({ createMode = false, editRoute = false }: { createMode
                           })
                         }
                         className="flex h-10 items-center px-2 gap-1"
-                        buttonClassName="rounded-sm w-8 h-6 data-[state=on]:bg-amber-600 data-[state=on]:text-white"
+                        buttonClassName="rounded-sm w-8 h-6 data-[state=on]:bg-primary data-[state=on]:text-white"
                       />
                       <p className="text-xs text-muted-foreground">{t("channels.channelWeightHint")}</p>
                     </div>
                     <div className="space-y-2">
-                      <Label className="text-sm">Traffic weight (within same priority)</Label>
+                      <Label className="text-sm">Traffic weight</Label>
                       <Input type="number" min="1" step="1" value={formData.traffic_weight ?? ""}
                         onChange={(e) => setFormData({ ...formData, traffic_weight: e.target.value === "" ? undefined : Math.max(1, Math.trunc(Number(e.target.value)) || 1) })}
                         onBlur={() => { if (!formData.traffic_weight) setFormData((prev) => ({ ...prev, traffic_weight: 1 })); }} />
-                      <p className="text-xs text-muted-foreground">Weighted share vs other channels at the same priority tier.</p>
+                      <p className="text-xs text-muted-foreground">Share of traffic vs other channels at the same priority. 2 = twice the share of a channel weighted 1.</p>
                     </div>
                     <div className="">
                       <Label className="text-sm">{t("channels.channelStatus")}</Label>
@@ -1797,8 +1800,8 @@ export function Channels({ createMode = false, editRoute = false }: { createMode
                           className={cn(
                             "text-sm font-medium",
                             formData.enabled !== false
-                              ? "text-emerald-600 dark:text-emerald-400"
-                              : "text-amber-600 dark:text-amber-400",
+                              ? "text-success"
+                              : "text-warning",
                           )}
                         >
                           {formData.enabled !== false ? t("common.enabled") : t("common.disabled")}
@@ -1909,17 +1912,18 @@ export function Channels({ createMode = false, editRoute = false }: { createMode
                         disabled={fetchModelsMutation.isPending}
                       >
                         <RefreshCw className={cn("h-4 w-4", fetchModelsMutation.isPending && "animate-spin")} />
-                        {t("channels.fetchModelList")}
+                        {fetchModelsMutation.isPending ? "Fetching…" : `Fetch models${modelRows.filter((r) => r.id.trim()).length ? ` (${modelRows.filter((r) => r.id.trim()).length} configured)` : ""}`}
                       </Button>
                     </div>
                   </div>
 
+                  {(() => { const names = modelRows.map((r) => (r.name || r.id).trim()).filter(Boolean); const dup = names.filter((n, i) => names.indexOf(n) !== i); return dup.length ? <p role="alert" className="mb-3 rounded-lg bg-warning-tint px-3 py-2 text-sm text-warning">Duplicate client model name: {[...new Set(dup)].join(", ")}. Clients can only reach one of them.</p> : null; })()}
                   {modelEditorMode === "visual" ? (
                     <TooltipProvider delayDuration={120}>
                       <div className="space-y-2">
                         <div className="hidden md:grid md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_50px_100px] md:gap-2 text-xs font-medium text-muted-foreground">
-                          <div>{t("channels.modelId")}</div>
-                          <div>{t("channels.modelName")}</div>
+                          <div>Upstream model (provider receives)</div>
+                          <div>Model name (clients send) →</div>
                           <div className="text-center">{t("channels.defaultParams")}</div>
                           <div className="text-center">{t("channels.modelStatusDelete")}</div>
                         </div>
@@ -1939,13 +1943,13 @@ export function Channels({ createMode = false, editRoute = false }: { createMode
                               <Input
                                 value={row.id}
                                 onChange={(e) => updateModelRow(index, "id", e.target.value)}
-                                placeholder={t("channels.modelIdPlaceholder")}
+                                placeholder="Upstream model, e.g. deployment-name" aria-label="Upstream model (provider receives)"
                                 className="text-sm"
                               />
                               <Input
                                 value={row.name}
                                 onChange={(e) => updateModelRow(index, "name", e.target.value)}
-                                placeholder={t("channels.modelNamePlaceholder")}
+                                placeholder="Client model name (defaults to upstream)" aria-label="Model name (clients send)"
                                 className="text-sm"
                               />
                               <div className="flex h-10 items-center justify-center">
@@ -1956,8 +1960,8 @@ export function Channels({ createMode = false, editRoute = false }: { createMode
                                       variant="ghost"
                                       size="icon"
                                       className={cn(
-                                        "h-7 w-7 border border-transparent bg-transparent text-muted-foreground",
-                                        defaultParamsCount > 0 && "text-emerald-500 bg-emerald-500/10 hover:bg-emerald-500/20 hover:text-emerald-600",
+                                        "h-10 w-10 border border-transparent bg-transparent text-muted-foreground",
+                                        defaultParamsCount > 0 && "text-success bg-success-tint hover:bg-success-tint",
                                       )}
                                       onClick={() => openDefaultParamsDialog(index)}
                                       disabled={!canDelete}
@@ -1984,7 +1988,7 @@ export function Channels({ createMode = false, editRoute = false }: { createMode
                                   type="button"
                                   variant="ghost"
                                   size="icon"
-                                  className="h-8 w-8 text-destructive hover:text-destructive justify-self-start md:justify-self-center"
+                                  className="h-10 w-10 text-destructive hover:bg-error-tint hover:text-destructive justify-self-start md:justify-self-center" aria-label="Delete model row" title="Delete model row"
                                   onClick={() => removeModelRow(index)}
                                   disabled={!canDelete}
                                 >
@@ -2003,9 +2007,9 @@ export function Channels({ createMode = false, editRoute = false }: { createMode
                         onChange={(e) => setModelJsonValue(e.target.value)}
                         rows={12}
                         className="font-mono text-sm"
-                        placeholder='[{"id":"gpt-4.1-mini","name":"gpt-4.1-mini","enabled":true,"default_params":{"temperature":0.7}}]'
+                        placeholder='[{"id":"your-upstream-model","name":"your-model","enabled":true,"default_params":{"temperature":0.7}}]'
                       />
-                      <p className="text-xs text-muted-foreground">{t("channels.modelJsonStructure")}</p>
+                      {(() => { try { JSON.parse(modelJsonValue || "[]"); return <p className="text-xs text-muted-foreground">{t("channels.modelJsonStructure")}</p>; } catch (e) { return <p role="alert" className="text-xs text-destructive">Invalid JSON: {e instanceof Error ? e.message : "parse error"}</p>; } })()}
                     </div>
                   )}
                 </CardContent>
@@ -2020,7 +2024,7 @@ export function Channels({ createMode = false, editRoute = false }: { createMode
                   onChange={(e) => setJsonValue(e.target.value)}
                   rows={18}
                   className="font-mono text-sm"
-                  placeholder='{"name":"Azure OpenAI","type":"azure-openai","endpoint":"https://example.openai.azure.com/","enabled":true,"weight":0,"api_keys":["sk-1","sk-2"],"auto_retry":true,"auto_rotate":true,"models":[{"id":"gpt-4.1-mini","name":"gpt-4.1-mini","enabled":true,"default_params":{"temperature":0.7}}]}'
+                  placeholder='{"name":"Azure OpenAI","type":"azure-openai","endpoint":"https://example.openai.azure.com/","enabled":true,"weight":0,"api_keys":["sk-1","sk-2"],"auto_retry":true,"auto_rotate":true,"models":[{"id":"your-upstream-model","name":"your-model","enabled":true,"default_params":{"temperature":0.7}}]}'
                 />
               </CardContent>
             </Card>
@@ -2160,24 +2164,25 @@ export function Channels({ createMode = false, editRoute = false }: { createMode
             </DialogContent>
           </Dialog>
 
-          <div className="flex items-center justify-end gap-3 pt-2">
-            <Button variant="outline" onClick={closeForm}>
-              {t("common.cancel")}
+          <StickySaveBar dirty={isDirty}>
+            <Button variant="outline" onClick={requestCloseForm}>{t("common.cancel")}</Button>
+            <Button onClick={handleSave} loading={saveMutation.isPending}>
+              {!saveMutation.isPending && <Check className="h-4 w-4" />}
+              {saveMutation.isPending ? t("common.saving") : t("channels.saveChannel")}
             </Button>
-            <Button onClick={handleSave} disabled={saveMutation.isPending}>
-              {saveMutation.isPending ? (
-                <>
-                  <RefreshCw className="h-4 w-4 mr-2 animate-spin" />
-                  {t("common.saving")}
-                </>
-              ) : (
-                <>
-                  <Check className="h-4 w-4 mr-2" />
-                  {t("channels.saveChannel")}
-                </>
-              )}
-            </Button>
-          </div>
+          </StickySaveBar>
+          <AlertDialog open={pendingClose} onOpenChange={setPendingClose}>
+            <AlertDialogContent>
+              <AlertDialogHeader>
+                <AlertDialogTitle>Discard unsaved changes?</AlertDialogTitle>
+                <AlertDialogDescription>This channel has unsaved changes. Leaving now will lose them.</AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogFooter>
+                <AlertDialogCancel>Keep editing</AlertDialogCancel>
+                <AlertDialogAction onClick={closeForm}>Discard changes</AlertDialogAction>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog>
         </div>
       </div>
     </div>

@@ -1,29 +1,20 @@
 import { Button } from '@/components/ui/button'
 import { Link } from 'react-router-dom'
-import { ArrowLeft, Zap } from 'lucide-react'
+import { ArrowLeft, RotateCcw, Zap } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
 export function NotFound() {
   const { t } = useTranslation()
-
   return (
-    <div className="flex flex-col items-center justify-center min-h-[60vh] px-4 animate-in">
-      <div className="relative mb-8">
-        <div className="w-24 h-24 rounded-3xl bg-muted border flex items-center justify-center">
-          <Zap className="h-10 w-10 text-primary/40" />
-        </div>
-        <div className="absolute -inset-4 bg-primary/5 rounded-full blur-2xl" />
+    <div className="flex min-h-[60vh] flex-col items-center justify-center px-4 text-center animate-in">
+      <div className="mb-6 flex h-14 w-14 items-center justify-center rounded-xl bg-primary"><Zap className="h-7 w-7 text-white" /></div>
+      <p className="text-sm font-semibold text-primary">404</p>
+      <h1 className="mt-1 text-2xl font-semibold leading-8">{t('notFound.title')}</h1>
+      <p className="mt-2 max-w-sm text-sm text-muted-foreground">This page does not exist in the One API console.</p>
+      <div className="mt-6 flex flex-col-reverse gap-3 sm:flex-row">
+        <Button variant="outline" onClick={() => window.location.reload()}><RotateCcw className="h-4 w-4" /> Reload</Button>
+        <Button asChild><Link to="/"><ArrowLeft className="h-4 w-4" /> {t('notFound.backHome')}</Link></Button>
       </div>
-      <h1 className="text-6xl font-bold text-muted-foreground/20 mb-2">404</h1>
-      <p className="text-lg text-muted-foreground mb-8">
-        {t('notFound.title')}
-      </p>
-      <Button variant="outline" size="lg" asChild className="rounded-xl">
-        <Link to="/">
-          <ArrowLeft className="h-4 w-4 mr-2" />
-          {t('notFound.backHome')}
-        </Link>
-      </Button>
     </div>
   )
 }

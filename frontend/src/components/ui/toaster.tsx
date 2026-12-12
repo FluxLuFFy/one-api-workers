@@ -4,19 +4,19 @@ import { cn } from '@/lib/utils'
 
 const toastConfig = {
   success: {
-    bg: 'bg-emerald-500',
+    bg: 'bg-success',
     Icon: CheckCircle,
   },
   error: {
-    bg: 'bg-red-500',
+    bg: 'bg-destructive',
     Icon: AlertCircle,
   },
   warning: {
-    bg: 'bg-amber-500',
+    bg: 'bg-warning',
     Icon: AlertTriangle,
   },
   info: {
-    bg: 'bg-blue-500',
+    bg: 'bg-primary',
     Icon: Info,
   },
 } as const
