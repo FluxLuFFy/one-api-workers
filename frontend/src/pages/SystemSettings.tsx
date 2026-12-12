@@ -12,6 +12,8 @@ import { useToast } from "@/components/ui/use-toast";
 import { BILLING_CONFIG_QUERY_KEY } from "@/hooks/use-billing-config";
 import { SYSTEM_CONFIG_QUERY_KEY, useSystemConfig } from "@/hooks/use-system-config";
 import { PageContainer } from "@/components/ui/page-container";
+import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
+import { Separator } from "@/components/ui/separator";
 import {
   DEFAULT_SYSTEM_CONFIG,
   PRECISION_OPTIONS,
@@ -56,6 +58,10 @@ const formatSaveTime = (value: Date | null): string => {
 function GatewayFeaturesSection() {
   const { addToast } = useToast();
   const [features, setFeatures] = useState<any>(null);
+  const [keywordDraft, setKeywordDraft] = useState<string | null>(null);
+  const [modelDraft, setModelDraft] = useState<string | null>(null);
+  const [ttlDraft, setTtlDraft] = useState<string | null>(null);
+  const [capDraft, setCapDraft] = useState<string | null>(null);
   useEffect(() => {
     apiClient.getFeatures().then((r) => setFeatures(r.data)).catch(() => {});
   }, []);
@@ -69,16 +75,16 @@ function GatewayFeaturesSection() {
     } catch { addToast("Failed to save gateway features", "error"); }
   };
   const parseList = (v: string) => v.split(",").map((x) => x.trim()).filter(Boolean);
-  const [keywordDraft, setKeywordDraft] = useState<string | null>(null);
-  const [modelDraft, setModelDraft] = useState<string | null>(null);
-  const [ttlDraft, setTtlDraft] = useState<string | null>(null);
-  const [capDraft, setCapDraft] = useState<string | null>(null);
   return (
-    <section className="space-y-4">
-      <div>
-        <h3 className="font-bold tracking-tight">Response cache & guardrails</h3>
-        <p className="text-sm text-muted-foreground">Exact-match cache for non-streaming requests, PII scrubbing, blocked keywords/models, output cap.</p>
-      </div>
+    <Accordion type="single" collapsible defaultValue="gateway-features">
+      <AccordionItem value="gateway-features" className="border-0">
+        <AccordionTrigger className="py-1 hover:no-underline">
+          <span className="text-left">
+            <span className="block font-bold tracking-tight">Response cache & guardrails</span>
+            <span className="block text-sm font-normal text-muted-foreground">Exact-match cache for non-streaming requests, PII scrubbing, blocked keywords/models, output cap.</span>
+          </span>
+        </AccordionTrigger>
+        <AccordionContent className="space-y-4 pt-3">
       <div className="grid gap-4 sm:grid-cols-2">
         <label className="flex items-center justify-between gap-3 text-sm">Global response cache
           <Switch checked={features.cache.enabled} onCheckedChange={(v) => save({ ...features, cache: { ...features.cache, enabled: v } })} /></label>
@@ -101,7 +107,9 @@ function GatewayFeaturesSection() {
             onChange={(e) => { setModelDraft(e.target.value); setFeatures({ ...features, guardrails: { ...features.guardrails, blockedModels: parseList(e.target.value) } }); }}
             onBlur={() => { setModelDraft(null); save(features); }} /></label>
       </div>
-    </section>
+        </AccordionContent>
+      </AccordionItem>
+    </Accordion>
   );
 }
 
@@ -404,6 +412,7 @@ export function SystemSettings() {
 
         <div className="h-px bg-border" />
 
+        <Separator />
         <section className="flex items-center gap-3">
           <div className="flex items-start gap-3">
             <div className="mt-0.5 rounded-lg bg-muted-foreground/10 p-2 text-muted-foreground">

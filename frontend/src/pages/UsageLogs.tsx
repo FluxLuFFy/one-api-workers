@@ -9,6 +9,7 @@ import {
   UsageLogSearchData,
 } from "@/types";
 import { PageContainer } from "@/components/ui/page-container";
+import { Skeleton } from "@/components/ui/skeleton";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -395,7 +396,13 @@ export function UsageLogs() {
 
         <Card className="p-6 pt-4">
           {logsQuery.isLoading ? (
-            <div className="flex items-center justify-center py-16 text-sm text-muted-foreground">{t('usageLogs.logsLoading')}</div>
+            <div className="space-y-3 py-4" aria-label={t('usageLogs.logsLoading')}>
+              {Array.from({ length: 5 }, (_, i) => (
+                <div key={i} className="flex items-center gap-4">
+                  <Skeleton className="h-4 w-32" /><Skeleton className="h-4 flex-1" /><Skeleton className="h-4 w-20" />
+                </div>
+              ))}
+            </div>
           ) : logsQuery.data?.items.length ? (
             <div className="overflow-x-auto">
               <table className="w-full text-sm">

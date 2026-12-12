@@ -19,6 +19,7 @@ import {
 import { cn } from "@/lib/utils";
 import { Check, FileJson, FileText, RefreshCw, Search } from "lucide-react";
 import { PageContainer } from "@/components/ui/page-container";
+import { Skeleton } from "@/components/ui/skeleton";
 import { useTranslation } from "react-i18next";
 import i18n from "@/i18n";
 
@@ -978,12 +979,14 @@ export function Pricing() {
           </Card>) : null; })()}
         {editMode === "cards" ? (
           pricingQuery.isLoading || channelsQuery.isLoading || tokensQuery.isLoading ? (
-            <div className="flex items-center justify-center py-20">
-              <div className="flex flex-col items-center gap-3">
-                <div className="h-8 w-8 animate-spin rounded-full border-2 border-primary border-t-transparent" />
-                <span className="text-sm text-muted-foreground">{t('pricing.loadingModels')}</span>
-              </div>
-            </div>
+            <Card><div className="divide-y" aria-label={t('pricing.loadingModels')}>
+              {Array.from({ length: 4 }, (_, i) => (
+                <div key={i} className="flex items-center gap-4 p-4">
+                  <div className="flex-1 space-y-2"><Skeleton className="h-4 w-48" /><Skeleton className="h-3 w-72 max-w-full" /></div>
+                  <Skeleton className="h-9 w-28" />
+                </div>
+              ))}
+            </div></Card>
           ) : pricingCards.length === 0 ? (
             <Card className="border-0 py-16 text-center">
               <CardContent>

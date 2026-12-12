@@ -8,28 +8,28 @@
 
 @theme {
   /* Refined color system - Deep indigo theme */
-  --color-background: #f4f4f6;
-  --color-foreground: hsl(224 71% 4%);
+  --color-background: #f9fafb;
+  --color-foreground: #101828;
   --color-card: hsl(0 0% 100%);
-  --color-card-foreground: hsl(224 71% 4%);
+  --color-card-foreground: #101828;
   --color-popover: hsl(0 0% 100%);
-  --color-popover-foreground: hsl(224 71% 4%);
+  --color-popover-foreground: #101828;
 
   /* Primary - Vibrant indigo */
-  --color-primary: #6d5df0;
+  --color-primary: #7f56d9;
   --color-primary-foreground: hsl(0 0% 100%);
 
   /* Secondary */
-  --color-secondary: hsl(220 14% 96%);
-  --color-secondary-foreground: hsl(224 71% 4%);
+  --color-secondary: #f2f4f7;
+  --color-secondary-foreground: #344054;
 
   /* Muted */
-  --color-muted: hsl(220 14% 96%);
-  --color-muted-foreground: hsl(220 9% 46%);
+  --color-muted: #f2f4f7;
+  --color-muted-foreground: #475467;
 
   /* Accent */
-  --color-accent: hsl(220 14% 96%);
-  --color-accent-foreground: hsl(224 71% 4%);
+  --color-accent: #f2f4f7;
+  --color-accent-foreground: #101828;
 
   /* Destructive */
   --color-destructive: hsl(0 84% 60%);
@@ -48,34 +48,46 @@
   --color-info-foreground: hsl(0 0% 100%);
 
   /* Border & Input */
-  --color-border: #e2e2e8;
-  --color-input: #d8d8e0;
+  --color-border: #eaecf0;
+  --color-input: #d0d5dd;
 
   /* Sidebar */
-  --color-sidebar: hsl(224 71% 4%);
-  --color-sidebar-foreground: hsl(210 20% 98%);
-  --color-sidebar-muted: hsl(220 17% 17%);
-  --color-sidebar-accent: #7c6cf0;
+  --color-sidebar: #ffffff;
+  --color-sidebar-foreground: #101828;
+  --color-sidebar-muted: #f2f4f7;
+  --color-sidebar-accent: #7f56d9;
 
   --radius: 0.5rem;
-  --color-ring: #7c6cf0;
+  --color-ring: #7f56d9;
+
+  --animate-accordion-down: accordion-down 0.2s ease-out;
+  --animate-accordion-up: accordion-up 0.2s ease-out;
+
+  @keyframes accordion-down {
+    from { height: 0; }
+    to { height: var(--radix-accordion-content-height); }
+  }
+  @keyframes accordion-up {
+    from { height: var(--radix-accordion-content-height); }
+    to { height: 0; }
+  }
 }
 
 .dark {
   color-scheme: dark;
-  --color-background: #08090a;
+  --color-background: #0c111d;
   --color-foreground: #f2f2f4;
-  --color-card: #101114;
+  --color-card: #161b26;
   --color-card-foreground: #f2f2f4;
-  --color-popover: #16171b;
+  --color-popover: #1d2536;
   --color-popover-foreground: #f2f2f4;
-  --color-primary: #7c6cf0;
+  --color-primary: #7f56d9;
   --color-primary-foreground: #ffffff;
-  --color-secondary: #1b1c21;
+  --color-secondary: #1d2536;
   --color-secondary-foreground: #ececf0;
-  --color-muted: #17181d;
-  --color-muted-foreground: #a1a1ab;
-  --color-accent: #1e1f26;
+  --color-muted: #161b26;
+  --color-muted-foreground: #98a2b3;
+  --color-accent: #1d2536;
   --color-accent-foreground: #f2f2f4;
   --color-destructive: hsl(0 72% 55%);
   --color-destructive-foreground: #ffffff;
@@ -85,13 +97,13 @@
   --color-warning-foreground: #ffffff;
   --color-info: hsl(199 89% 48%);
   --color-info-foreground: #ffffff;
-  --color-border: #23242b;
-  --color-input: #2b2c34;
-  --color-ring: #7c6cf0;
-  --color-sidebar: #0b0c0e;
+  --color-border: #1f242f;
+  --color-input: #344054;
+  --color-ring: #9e77ed;
+  --color-sidebar: #0c111d;
   --color-sidebar-foreground: #f2f2f4;
-  --color-sidebar-muted: #17181d;
-  --color-sidebar-accent: #7c6cf0;
+  --color-sidebar-muted: #161b26;
+  --color-sidebar-accent: #9e77ed;
 }
 
 @layer base {
@@ -118,8 +130,8 @@
     cursor: pointer;
   }
 
-  ::selection { background: #7c6cf0; color: #fff; }
-  :focus-visible { outline: 2px solid color-mix(in srgb, #7c6cf0 65%, transparent); outline-offset: 2px; }
+  ::selection { background: #7f56d9; color: #fff; }
+  :focus-visible { outline: 2px solid color-mix(in srgb, #7f56d9 65%, transparent); outline-offset: 2px; }
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
   }
@@ -229,6 +241,8 @@
   .grid-pattern { background-image: none; }
 }
 
+/* Untitled UI direction: neutral greys, purple primary, subtle borders/shadows.
+   Implemented on the shadcn/Radix foundation — no paid Untitled kit assets. */
 /* Phase 5: data-dense console polish */
 @layer base {
   table { font-variant-numeric: tabular-nums; }

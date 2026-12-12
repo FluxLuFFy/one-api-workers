@@ -19,6 +19,10 @@ import { cn, formatCompactNumber, formatCurrency } from "@/lib/utils";
 import { Activity, CircleDollarSign, Clock3, Cpu, DatabaseZap, Key, Link as LinkIcon, RefreshCw, ShieldCheck } from "lucide-react";
 import { GATEWAY_BASE_URL } from "@/lib/gateway";
 import { CopyButton } from "@/components/ui/copy-button";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Progress } from "@/components/ui/progress";
+import { Separator } from "@/components/ui/separator";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -72,29 +76,29 @@ export function Analytics() {
       dimension: "model",
       title: t('analytics.modelRanking'),
       description: t('analytics.modelRankingDesc'),
-      barClassName: "from-amber-500 to-orange-400",
-      badgeClassName: "bg-amber-500/12 text-amber-700 dark:text-amber-400",
+      barClassName: "bg-primary",
+      badgeClassName: "bg-primary/10 text-primary",
     },
     {
       dimension: "channel",
       title: t('analytics.channelRanking'),
       description: t('analytics.channelRankingDesc'),
-      barClassName: "from-emerald-500 to-teal-400",
-      badgeClassName: "bg-emerald-500/12 text-emerald-600 dark:text-emerald-400",
+      barClassName: "bg-primary",
+      badgeClassName: "bg-primary/10 text-primary",
     },
     {
       dimension: "token",
       title: t('analytics.tokenRanking'),
       description: t('analytics.tokenRankingDesc'),
-      barClassName: "from-sky-500 to-cyan-400",
-      badgeClassName: "bg-sky-500/12 text-sky-600 dark:text-sky-400",
+      barClassName: "bg-primary",
+      badgeClassName: "bg-primary/10 text-primary",
     },
     {
       dimension: "provider",
       title: t('analytics.providerRanking'),
       description: t('analytics.providerRankingDesc'),
-      barClassName: "from-rose-500 to-pink-400",
-      badgeClassName: "bg-rose-500/12 text-rose-600 dark:text-rose-400",
+      barClassName: "bg-primary",
+      badgeClassName: "bg-primary/10 text-primary",
     },
   ];
 
@@ -295,21 +299,21 @@ export function Analytics() {
           <Card>
             <CardHeader className="pb-2">
               <CardDescription className="flex items-center gap-2"><LinkIcon className="h-3.5 w-3.5 text-primary" />Channels</CardDescription>
-              <CardTitle className="text-3xl">{inventory.loading ? "…" : inventory.channelCount}</CardTitle>
+              <CardTitle className="text-3xl">{inventory.loading ? <Skeleton className="h-9 w-14" /> : inventory.channelCount}</CardTitle>
             </CardHeader>
             <CardContent className="text-sm text-muted-foreground">{inventory.enabledChannels} enabled</CardContent>
           </Card>
           <Card>
             <CardHeader className="pb-2">
               <CardDescription className="flex items-center gap-2"><Key className="h-3.5 w-3.5 text-primary" />Tokens</CardDescription>
-              <CardTitle className="text-3xl">{inventory.loading ? "…" : inventory.tokenCount}</CardTitle>
+              <CardTitle className="text-3xl">{inventory.loading ? <Skeleton className="h-9 w-14" /> : inventory.tokenCount}</CardTitle>
             </CardHeader>
             <CardContent className="text-sm text-muted-foreground">API keys issued</CardContent>
           </Card>
           <Card>
             <CardHeader className="pb-2">
               <CardDescription className="flex items-center gap-2"><Cpu className="h-3.5 w-3.5 text-primary" />Models</CardDescription>
-              <CardTitle className="text-3xl">{inventory.loading ? "…" : inventory.models.length}</CardTitle>
+              <CardTitle className="text-3xl">{inventory.loading ? <Skeleton className="h-9 w-14" /> : inventory.models.length}</CardTitle>
             </CardHeader>
             <CardContent className="truncate text-sm text-muted-foreground" title={inventory.models.join(", ")}>
               {inventory.models.slice(0, 3).join(", ") || "No models configured"}
@@ -348,9 +352,12 @@ export function Analytics() {
               <CardDescription>{t('analytics.successRate')}</CardDescription>
               <CardTitle className="text-3xl">{formatPercent(overview?.totals.successRate || 0)}</CardTitle>
             </CardHeader>
-            <CardContent className="flex items-center justify-between text-sm text-muted-foreground">
-              <span>{t('analytics.failureCount', { count: formatCompactNumber(overview?.totals.failures || 0) })}</span>
-              <ShieldCheck className="h-4 w-4 text-emerald-500" />
+            <CardContent className="space-y-2 text-sm text-muted-foreground">
+              <Progress value={(overview?.totals.successRate || 0) * 100} aria-label={t('analytics.successRate')} />
+              <div className="flex items-center justify-between">
+                <span>{t('analytics.failureCount', { count: formatCompactNumber(overview?.totals.failures || 0) })}</span>
+                <ShieldCheck className="h-4 w-4 text-emerald-500" />
+              </div>
             </CardContent>
           </Card>
 
@@ -394,7 +401,7 @@ export function Analytics() {
             <CardContent className="text-sm text-muted-foreground">Total {formatCurrency(overview?.totals.totalCost || 0, displayDecimals)}</CardContent></Card>
           <Card className="border-0"><CardHeader className="pb-2"><CardDescription>Cached tokens</CardDescription>
             <CardTitle className="text-2xl">{formatCompactNumber(overview?.totals.cachedTokens || 0)}</CardTitle></CardHeader>
-            <CardContent className="text-sm text-muted-foreground">{formatPercent(overview?.totals.cacheHitRate || 0)} of input · write {formatCompactNumber(overview?.totals.cacheCreationTokens || 0)}</CardContent></Card>
+            <CardContent className="space-y-2 text-sm text-muted-foreground"><Progress value={(overview?.totals.cacheHitRate || 0) * 100} aria-label="Cache hit rate" /><div>{formatPercent(overview?.totals.cacheHitRate || 0)} of input · write {formatCompactNumber(overview?.totals.cacheCreationTokens || 0)}</div></CardContent></Card>
           <Card className="border-0"><CardHeader className="pb-2"><CardDescription>Cache cost / saved</CardDescription>
             <CardTitle className="text-2xl">{formatCurrency((overview?.totals.cacheCost || 0) + (overview?.totals.cacheCreationCost || 0), displayDecimals)}</CardTitle></CardHeader>
             <CardContent className="text-sm text-muted-foreground">Saved by cache {formatCurrency(overview?.totals.cacheSavings || 0, displayDecimals)} · {formatCompactNumber(overview?.totals.cacheHits || 0)} response-cache hits</CardContent></Card>
@@ -436,21 +443,30 @@ export function Analytics() {
           <TrendBarChart points={trend.points} range={range} displayDecimals={displayDecimals} />
         )}
 
-        <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
+        <Separator />
+        <Tabs defaultValue="model">
+          <TabsList className="grid w-full grid-cols-4 sm:w-auto">
+            {BREAKDOWN_CHARTS.map((chart) => (
+              <TabsTrigger key={chart.dimension} value={chart.dimension} className="capitalize">
+                {chart.dimension}
+              </TabsTrigger>
+            ))}
+          </TabsList>
           {BREAKDOWN_CHARTS.map((chart) => (
-            <BreakdownChartCard
-              key={chart.dimension}
-              title={chart.title}
-              description={chart.description}
-              items={breakdownDataMap[chart.dimension]?.items}
-              isLoading={breakdownStateMap[chart.dimension].isLoading}
-              isError={breakdownStateMap[chart.dimension].isError}
-              barClassName={chart.barClassName}
-              badgeClassName={chart.badgeClassName}
-              displayDecimals={displayDecimals}
-            />
+            <TabsContent key={chart.dimension} value={chart.dimension}>
+              <BreakdownChartCard
+                title={chart.title}
+                description={chart.description}
+                items={breakdownDataMap[chart.dimension]?.items}
+                isLoading={breakdownStateMap[chart.dimension].isLoading}
+                isError={breakdownStateMap[chart.dimension].isError}
+                barClassName={chart.barClassName}
+                badgeClassName={chart.badgeClassName}
+                displayDecimals={displayDecimals}
+              />
+            </TabsContent>
           ))}
-        </div>
+        </Tabs>
       </div>
     </PageContainer>
   );

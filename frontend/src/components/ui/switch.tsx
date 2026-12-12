@@ -28,9 +28,9 @@ const Switch = React.forwardRef<HTMLInputElement, SwitchProps>(
         />
         <span
           className={cn(
-            'relative inline-flex h-6 w-11 shrink-0 rounded-full border border-transparent bg-muted transition-colors duration-200',
+            'relative inline-flex h-6 w-11 shrink-0 rounded-full border border-transparent bg-[#eaecf0] dark:bg-[#1d2536] transition-colors duration-200',
             'after:absolute after:left-0.5 after:top-0.5 after:h-4.5 after:w-4.5 after:rounded-full after:bg-background after:shadow-md after:transition-transform after:duration-200',
-            'peer-checked:bg-emerald-500 peer-checked:after:translate-x-5',
+            'peer-checked:bg-primary peer-checked:after:translate-x-5',
             'peer-focus-visible:ring-2 peer-focus-visible:ring-primary/30 peer-focus-visible:ring-offset-2',
             className,
           )}

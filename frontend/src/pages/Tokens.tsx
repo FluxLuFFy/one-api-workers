@@ -35,6 +35,9 @@ import {
 import { GATEWAY_BASE_URL } from "@/lib/gateway";
 import { Checkbox } from "@/components/ui/checkbox";
 import { PageContainer } from "@/components/ui/page-container";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Progress } from "@/components/ui/progress";
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { useTranslation } from "react-i18next";
 
 type EditMode = "form" | "json";
@@ -114,6 +117,7 @@ export function Tokens({ createMode = false, editRoute = false }: { createMode?:
   const [selectedChannels, setSelectedChannels] = useState<string[]>([]);
   const [searchQuery, setSearchQuery] = useState("");
   const [openMenu, setOpenMenu] = useState<string | null>(null);
+  const [pendingConfirm, setPendingConfirm] = useState<{ type: "delete" | "reset"; key: string } | null>(null);
   const initializedRouteRef = useRef<string | null>(null);
 
   const { addToast } = useToast();
@@ -266,17 +270,8 @@ export function Tokens({ createMode = false, editRoute = false }: { createMode?:
     navigate(`/tokens/edit/${encodeURIComponent(token.key)}`);
   };
 
-  const handleDelete = (key: string) => {
-    if (confirm(t('tokens.deleteConfirm'))) {
-      deleteMutation.mutate(key);
-    }
-  };
-
-  const handleResetUsage = (key: string) => {
-    if (confirm(t('tokens.resetConfirm'))) {
-      resetUsageMutation.mutate(key);
-    }
-  };
+  const handleDelete = (key: string) => setPendingConfirm({ type: "delete", key });
+  const handleResetUsage = (key: string) => setPendingConfirm({ type: "reset", key });
 
   const handleCopy = async (text: string) => {
     try {
@@ -398,12 +393,11 @@ export function Tokens({ createMode = false, editRoute = false }: { createMode?:
         )}
 
         {isLoading ? (
-          <div className="flex items-center justify-center py-20">
-            <div className="flex flex-col items-center gap-3">
-              <div className="w-8 h-8 border-2 border-primary border-t-transparent rounded-full animate-spin" />
-              <span className="text-sm text-muted-foreground">{t('common.loading')}</span>
-            </div>
-          </div>
+          <Card><div className="divide-y">{Array.from({ length: 4 }, (_, i) => (
+            <div key={i} className="flex items-center gap-4 p-4">
+              <div className="flex-1 space-y-2"><Skeleton className="h-4 w-40" /><Skeleton className="h-3 w-64 max-w-full" /></div>
+              <Skeleton className="h-8 w-24" />
+            </div>))}</div></Card>
         ) : !data || data.length === 0 ? (
           <Card className="">
             <CardContent className="flex flex-col items-center justify-center py-16 px-4">
@@ -515,15 +509,7 @@ export function Tokens({ createMode = false, editRoute = false }: { createMode?:
                           </span>
                         </span>
                       </div>
-                      <div className="h-1.5 bg-muted rounded-full overflow-hidden">
-                        <div
-                          className={cn(
-                            "h-full rounded-full transition-all",
-                            usagePercent > 90 ? "bg-destructive" : usagePercent > 70 ? "bg-warning" : "bg-primary",
-                          )}
-                          style={{ width: `${usagePercent}%` }}
-                        />
-                      </div>
+                      <Progress value={usagePercent} aria-label="Quota used" indicatorClassName={usagePercent > 90 ? "bg-destructive" : usagePercent > 70 ? "bg-warning" : "bg-primary"} />
                     </div>
 
                     {/* Desktop Layout */}
@@ -562,15 +548,7 @@ export function Tokens({ createMode = false, editRoute = false }: { createMode?:
                             {usagePercent.toFixed(0)}%
                           </span>
                         </div>
-                        <div className="h-1.5 bg-muted rounded-full overflow-hidden">
-                          <div
-                            className={cn(
-                              "h-full rounded-full transition-all",
-                              usagePercent > 90 ? "bg-destructive" : usagePercent > 70 ? "bg-warning" : "bg-primary",
-                            )}
-                            style={{ width: `${usagePercent}%` }}
-                          />
-                        </div>
+                        <Progress value={usagePercent} aria-label="Quota used" indicatorClassName={usagePercent > 90 ? "bg-destructive" : usagePercent > 70 ? "bg-warning" : "bg-primary"} />
                       </div>
                       <div className="flex items-center gap-1 flex-shrink-0">
                         <Button variant="ghost" size="icon" className="h-8 w-8"
@@ -619,6 +597,25 @@ export function Tokens({ createMode = false, editRoute = false }: { createMode?:
             </div>
           </Card>
         )}
+        <AlertDialog open={pendingConfirm !== null} onOpenChange={(open) => { if (!open) setPendingConfirm(null); }}>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>{pendingConfirm?.type === "reset" ? t('tokens.resetQuota') : t('common.delete')}</AlertDialogTitle>
+              <AlertDialogDescription>
+                {pendingConfirm?.type === "reset" ? t('tokens.resetConfirm') : t('tokens.deleteConfirm')}
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>{t('common.cancel')}</AlertDialogCancel>
+              <AlertDialogAction onClick={() => {
+                if (!pendingConfirm) return;
+                if (pendingConfirm.type === "reset") resetUsageMutation.mutate(pendingConfirm.key);
+                else deleteMutation.mutate(pendingConfirm.key);
+                setPendingConfirm(null);
+              }}>{t('common.confirm')}</AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
       </PageContainer>
     );
   }

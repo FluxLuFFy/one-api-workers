@@ -186,3 +186,25 @@ test channel's model. Test data cleaned up afterwards; R2 bucket contains
   Bansos channel/models are the user's, untouched.
 - Deploy metadata MUST include {"type":"assets","name":"ASSETS"} binding
   or console 500s while /v1 still works.
+
+## Update 2026-12-12: shadcn formalized + Untitled UI design direction
+- Added frontend/components.json matching existing @ aliases, Tailwind 4
+  src/index.css tokens, lucide. Existing ui components/theme NOT overwritten
+  by the shadcn CLI; new components added manually in the same style:
+  skeleton, separator, progress, tabs, accordion, avatar, alert-dialog,
+  scroll-area (+ their Radix primitives). Sidebar/form/popover not added:
+  existing custom sidebar kept; forms are custom state (no react-hook-form).
+- Integrated: skeleton loading (analytics/channels/tokens/pricing/usage
+  logs/breakdowns), progress (success rate, cache hit rate, token quota),
+  tabs (analytics breakdowns), alert-dialog replaces window.confirm for
+  channel/token delete + token reset, accordion (settings cache/guardrails),
+  scroll-area + separator + avatar (sidebar).
+- Untitled UI applied as design language only (no paid kit/Figma assets):
+  neutral grey scale, purple primary #7f56d9 (actions only), 8/12px radii,
+  subtle borders/shadow-xs, purple toggles, pill badges, sidebar active tint.
+  Day/night/auto preserved; overview remains stats-only.
+- DaisyUI/Flowbite/Preline/Carbon deliberately NOT installed (competing
+  design systems). HyperUI/Untitled = reference only.
+- Also fixed conditional-hooks crash risk in GatewayFeaturesSection.
+- Verified: typecheck + build clean, tests 54/54, console 200, /v1 JSON,
+  /v1/models 401 unauth, Deep chat+stream 200 via temp token (deleted).

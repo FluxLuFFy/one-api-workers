@@ -35,6 +35,8 @@ import {
   Copy,
 } from "lucide-react";
 import { PageContainer } from "@/components/ui/page-container";
+import { Skeleton } from "@/components/ui/skeleton";
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { useTranslation } from "react-i18next";
 import i18n from "@/i18n";
 
@@ -604,6 +606,7 @@ export function Channels({ createMode = false, editRoute = false }: { createMode
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<ChannelStatusFilter>("enabled");
   const [openMenu, setOpenMenu] = useState<string | null>(null);
+  const [pendingDeleteKey, setPendingDeleteKey] = useState<string | null>(null);
   const [isFetchedModelsDialogOpen, setIsFetchedModelsDialogOpen] = useState(false);
   const [fetchedModelCandidates, setFetchedModelCandidates] = useState<FetchedModelCandidate[]>([]);
   const [selectedFetchedModelIds, setSelectedFetchedModelIds] = useState<string[]>([]);
@@ -992,11 +995,7 @@ export function Channels({ createMode = false, editRoute = false }: { createMode
     navigate(`/channels/edit/${encodeURIComponent(channel.key)}`);
   };
 
-  const handleDelete = (key: string) => {
-    if (confirm(t("channels.deleteConfirm"))) {
-      deleteMutation.mutate(key);
-    }
-  };
+  const handleDelete = (key: string) => setPendingDeleteKey(key);
 
   const handleToggleEnabled = (channel: Channel, enabled: boolean) => {
     toggleEnabledMutation.mutate({ channel, enabled });
@@ -1370,12 +1369,11 @@ export function Channels({ createMode = false, editRoute = false }: { createMode
         )}
 
         {isLoading ? (
-          <div className="flex items-center justify-center py-20">
-            <div className="flex flex-col items-center gap-3">
-              <div className="w-8 h-8 border-2 border-primary border-t-transparent rounded-full animate-spin" />
-              <span className="text-sm text-muted-foreground">{t("common.loading")}</span>
-            </div>
-          </div>
+          <Card><div className="divide-y">{Array.from({ length: 4 }, (_, i) => (
+            <div key={i} className="flex items-center gap-4 p-4">
+              <div className="flex-1 space-y-2"><Skeleton className="h-4 w-40" /><Skeleton className="h-3 w-64 max-w-full" /></div>
+              <Skeleton className="h-8 w-24" />
+            </div>))}</div></Card>
         ) : !data || data.length === 0 ? (
           <Card>
             <CardContent className="flex flex-col items-center justify-center py-16 px-4">
@@ -1629,6 +1627,20 @@ export function Channels({ createMode = false, editRoute = false }: { createMode
             </Card>
           </TooltipProvider>
         )}
+        <AlertDialog open={pendingDeleteKey !== null} onOpenChange={(open) => { if (!open) setPendingDeleteKey(null); }}>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>{t("common.delete")}</AlertDialogTitle>
+              <AlertDialogDescription>{t("channels.deleteConfirm")}</AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>{t("common.cancel")}</AlertDialogCancel>
+              <AlertDialogAction onClick={() => { if (pendingDeleteKey) deleteMutation.mutate(pendingDeleteKey); setPendingDeleteKey(null); }}>
+                {t("common.confirm")}
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
       </PageContainer>
     );
   }

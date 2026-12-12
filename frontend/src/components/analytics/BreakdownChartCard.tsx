@@ -2,6 +2,8 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { AnalyticsBreakdownItem } from "@/types";
 import { cn, formatCompactNumber, formatCurrency } from "@/lib/utils";
 import { useTranslation } from "react-i18next";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Progress } from "@/components/ui/progress";
 
 const formatPercent = (value: number): string => `${(value * 100).toFixed(1)}%`;
 
@@ -39,9 +41,9 @@ export function BreakdownChartCard({
       <CardContent className="space-y-3">
         {isLoading ? (
           Array.from({ length: 4 }, (_, index) => (
-            <div key={index} className="animate-pulse">
-              <div className="h-4 w-1/3 bg-muted" />
-              <div className="mt-3 h-2 rounded-full bg-muted" />
+            <div key={index} className="space-y-3">
+              <Skeleton className="h-4 w-1/3" />
+              <Skeleton className="h-2 w-full rounded-full" />
             </div>
           ))
         ) : isError ? (
@@ -86,12 +88,7 @@ export function BreakdownChartCard({
                   </div>
                 </div>
 
-                <div className="mt-2 h-0.5 bg-muted">
-                  <div
-                    className={cn("h-2 bg-primary", barClassName)}
-                    style={{ width: `${width}%` }}
-                  />
-                </div>
+                <Progress className="mt-2" value={width} indicatorClassName={barClassName} />
               </div>
             );
           })

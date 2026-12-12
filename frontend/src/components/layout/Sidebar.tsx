@@ -29,6 +29,9 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { ThemeToggle } from "@/components/ThemeToggle";
+import { ScrollArea } from "@/components/ui/scroll-area";
+import { Separator } from "@/components/ui/separator";
+import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 
 type NavGroup = "overview" | "management" | "tools" | "system";
 
@@ -105,7 +108,7 @@ export function Sidebar({
           "group relative flex items-center gap-3 px-3 py-2 rounded-md text-[13px] font-medium transition-all duration-150",
           collapsed && "justify-center px-0 w-10 h-10 mx-auto",
           isActive
-            ? "bg-primary/15 text-foreground shadow-[inset_0_0_0_1px] shadow-primary/30 [&_svg]:text-primary"
+            ? "bg-[#f9f5ff] text-[#6941c6] dark:bg-primary/15 dark:text-foreground [&_svg]:text-primary"
             : "text-muted-foreground hover:text-foreground hover:bg-muted/80",
         )}
       >
@@ -182,18 +185,18 @@ export function Sidebar({
       )}
 
       {/* Navigation */}
-      <nav className="flex-1 px-2.5 py-3 overflow-y-auto scrollbar-thin">
-        {groupOrder.map((group) => (
-          <div
-            key={group}
-            className={cn("space-y-1", group !== groupOrder[0] && "mt-3 pt-3 border-t border-border/30")}
-          >
-            {groupedNavItems[group].map((item) => (
-              <NavLink key={item.href} item={item} />
-            ))}
-          </div>
-        ))}
-      </nav>
+      <ScrollArea className="flex-1">
+        <nav className="px-2.5 py-3">
+          {groupOrder.map((group) => (
+            <div key={group} className="space-y-1">
+              {group !== groupOrder[0] && <Separator className="my-3 bg-border/60" />}
+              {groupedNavItems[group].map((item) => (
+                <NavLink key={item.href} item={item} />
+              ))}
+            </div>
+          ))}
+        </nav>
+      </ScrollArea>
 
       {/* Footer */}
       <div className={cn("p-2.5 border-t", collapsed && "p-2")}>
@@ -262,6 +265,15 @@ export function Sidebar({
           </div>
         </TooltipProvider>
 
+        {!collapsed && (
+          <div className="mb-2 flex items-center gap-2.5 rounded-md px-2 py-1.5">
+            <Avatar className="h-8 w-8"><AvatarFallback>AD</AvatarFallback></Avatar>
+            <div className="min-w-0 leading-tight">
+              <div className="truncate text-[13px] font-medium">Admin</div>
+              <div className="truncate text-xs text-muted-foreground">Gateway console</div>
+            </div>
+          </div>
+        )}
         {/* Logout Button */}
         <button
           type="button"
