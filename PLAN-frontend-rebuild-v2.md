@@ -285,3 +285,19 @@ Final sign-off only when matrix = 600 done and Deep + Bansos still answering.
 - Phases 6+7+8 preview-only: playground Responses/View-request, settings 5 sections, logs drawer, Quick Start page, route code-split (main 605kB, pages 18-45kB), guard tests 61/61.
 - STOP-ORDER STATE: prod api.hosters.club has Phases 0+1+2+4 only (deployed 10:40 IST before stop order read); Phases 3/5/6/7/8 are preview-only at https://one-api-preview.drsudo.workers.dev (assets-only worker proxying /api+/v1 to prod; login with own admin token). NO further prod deploy without Nihal approval.
 - Matrix 508 done / 73 partial / 19 todo: remainder is visual/browser verification (no live-browser click test for builder; Nihal preview check pending) plus minor per-page polish not individually evidenced. Not claiming 600.
+
+## Final gate cross-check (2026-12-12)
+- PLAN-gateway-upgrade: P1 pricing/cacheCreation/auto-sync DONE (Deep rates still
+  unentered by Nihal — deliberately unpriced, not invented); P2 RPM/TPM/budgets/
+  webhooks DONE (per-model limits + pre-reservation NOT done — optional in plan);
+  P3 weighted balancing + responses-via-chat + embeddings/images DONE
+  (least-latency routing NOT done — optional); P4 exact cache + guardrails DONE;
+  P5 UI pass superseded by this rebuild. Skipped by design: semantic cache,
+  multi-tenancy, trace export, Analytics Engine (paid), Lovable port (restyled
+  current console instead), historical cost backfill.
+- PLAN-frontend-rebuild (v1): superseded by v2; every v1 page spec mapped into
+  v2 phases. Deviations: Channels form not split into separate file (in-file
+  refactor, UX specs applied); login is dialog over landing, not standalone page.
+- Untitled spot-check every page: zero hardcoded hex in pages (theme-color meta
+  only), zero non-semantic palette classes, zero gradient/glass/glow, radius
+  8/12/pill, semibold-only headings, purple actions/active only.

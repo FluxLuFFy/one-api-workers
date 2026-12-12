@@ -1380,7 +1380,7 @@ export function Channels({ createMode = false, editRoute = false }: { createMode
         ) : !data || data.length === 0 ? (
           <Card>
             <CardContent className="flex flex-col items-center justify-center py-16 px-4">
-              <div className="w-14 h-14 rounded-2xl bg-primary/10 flex items-center justify-center mb-4">
+              <div className="w-14 h-14 rounded-xl bg-primary/10 flex items-center justify-center mb-4">
                 <LinkIcon className="h-7 w-7 text-primary" />
               </div>
               <h3 className="font-semibold text-lg mb-2">{t("channels.emptyTitle")}</h3>
@@ -1670,7 +1670,7 @@ export function Channels({ createMode = false, editRoute = false }: { createMode
             {t("common.back")}
           </Button>
           <div className="flex items-center justify-between">
-            <h1 className="text-2xl font-bold tracking-tight">
+            <h1 className="text-2xl font-semibold tracking-tight">
               {editingKey ? t("channels.editChannel") : t("channels.addChannel")}
             </h1>
             <Button variant="outline" size="sm" onClick={toggleEditMode}>

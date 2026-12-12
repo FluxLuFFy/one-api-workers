@@ -156,7 +156,7 @@ const DetailMetric = ({ label, value }: { label: string; value: string | number 
 const DetailSection = ({ title, children }: { title: string; children: React.ReactNode }) => {
   return (
     <section className="space-y-2">
-      <div className="text-sm uppercase text-muted-foreground font-bold">{title}</div>
+      <div className="text-sm uppercase text-muted-foreground font-semibold">{title}</div>
       {children}
     </section>
   );
@@ -565,7 +565,7 @@ export function UsageLogs() {
 
                     <div className="mt-3 flex flex-col h-full">
                       <div className="flex-1"></div>
-                      <div className="break-all text-3xl font-mono font-bold tracking-tight">
+                      <div className="break-all text-3xl font-mono font-semibold tracking-tight">
                         {formatDetailValue(selectedItem.requestedModel || selectedItem.upstreamModel)}
                       </div>
                       <div className="flex-1"></div>

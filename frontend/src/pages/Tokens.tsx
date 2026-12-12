@@ -403,7 +403,7 @@ export function Tokens({ createMode = false, editRoute = false }: { createMode?:
         ) : !data || data.length === 0 ? (
           <Card className="">
             <CardContent className="flex flex-col items-center justify-center py-16 px-4">
-              <div className="w-14 h-14 rounded-2xl bg-primary/10 flex items-center justify-center mb-4">
+              <div className="w-14 h-14 rounded-xl bg-primary/10 flex items-center justify-center mb-4">
                 <Key className="h-7 w-7 text-primary" />
               </div>
               <h3 className="font-semibold text-lg mb-2">{t('tokens.emptyTitle')}</h3>
@@ -646,7 +646,7 @@ export function Tokens({ createMode = false, editRoute = false }: { createMode?:
             {t('common.back')}
           </Button>
           <div className="flex items-center justify-between">
-            <h1 className="text-2xl font-bold tracking-tight">{editingKey ? t('tokens.editToken') : t('tokens.addToken')}</h1>
+            <h1 className="text-2xl font-semibold tracking-tight">{editingKey ? t('tokens.editToken') : t('tokens.addToken')}</h1>
             <Button variant="outline" size="sm" onClick={toggleEditMode}>
               {editMode === "form" ? <FileJson className="h-4 w-4 mr-1" /> : <FileText className="h-4 w-4 mr-1" />}
               {editMode === "form" ? t('common.json') : t('common.form')}

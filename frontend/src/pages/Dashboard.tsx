@@ -113,7 +113,7 @@ export function Dashboard() {
                   <div className="flex items-start gap-4">
                     <div className="flex-shrink-0">
                       <span
-                        className={`text-2xl font-bold ${step.color} opacity-60 group-hover:opacity-100 transition-opacity`}
+                        className={`text-2xl font-semibold ${step.color} opacity-60 group-hover:opacity-100 transition-opacity`}
                       >
                         {step.num}
                       </span>

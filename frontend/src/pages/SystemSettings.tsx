@@ -357,7 +357,7 @@ export function SystemSettings() {
             <div className="min-w-0 flex-1">
               <div className="flex items-center justify-between gap-3">
                 <div>
-                  <h3 className="font-bold tracking-tight">{t('settings.telegramSecurity')}</h3>
+                  <h3 className="font-semibold tracking-tight">{t('settings.telegramSecurity')}</h3>
                   {!normalizedSystemConfig.adminSecurity.enabled && telegramConfigComplete ? (
                     <p className="text-sm text-warning dark:text-warning">
                       {t('settings.telegramNeedTest')}
@@ -450,7 +450,7 @@ export function SystemSettings() {
               <SlidersHorizontal className="h-4 w-4" />
             </div>
             <div className="min-w-0 flex-1">
-              <h3 className="font-bold tracking-tight">{t('settings.displayPrecision')}</h3>
+              <h3 className="font-semibold tracking-tight">{t('settings.displayPrecision')}</h3>
               <p className="text-sm text-muted-foreground">
                 {t('settings.displayPrecisionDesc', {
                   decimals: normalizedSystemConfig.displayDecimals,
@@ -483,7 +483,7 @@ export function SystemSettings() {
             <div className="min-w-0 flex-1">
               <div className="flex items-center justify-between gap-3">
                 <div>
-                  <h3 className="font-bold tracking-tight">{t('settings.apiDocs')}</h3>
+                  <h3 className="font-semibold tracking-tight">{t('settings.apiDocs')}</h3>
                   <p className="text-sm text-muted-foreground">
                     {t('settings.apiDocsDesc')}
                   </p>
