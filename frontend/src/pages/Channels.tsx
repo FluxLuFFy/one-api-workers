@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useParams } from "react-router-dom";
 import { apiClient } from "@/api/client";
@@ -615,6 +615,7 @@ export function Channels({ createMode = false, editRoute = false }: { createMode
   const [detectResult, setDetectResult] = useState<string | null>(null);
   const [healthByKey, setHealthByKey] = useState<Record<string, "ok" | "fail" | "unknown">>({});
   const [testingKey, setTestingKey] = useState<string | null>(null);
+  const initializedRouteRef = useRef<string | null>(null);
 
   const { addToast } = useToast();
   const queryClient = useQueryClient();
@@ -819,7 +820,13 @@ export function Channels({ createMode = false, editRoute = false }: { createMode
 
   const priorityMutation = useMutation({
     mutationFn: async ({ channel, weight }: { channel: Channel; weight: number }) => {
-      const config = normalizeChannelFormConfig(parseChannelValue(channel));
+      let freshChannel = channel;
+      try {
+        const response = await apiClient.getChannels();
+        const fresh = (response.data as Channel[] | undefined)?.find((item) => item.key === channel.key);
+        if (fresh) freshChannel = fresh;
+      } catch { /* fall back to cached copy */ }
+      const config = normalizeChannelFormConfig(parseChannelValue(freshChannel));
       return apiClient.saveChannel(channel.key, {
         ...config,
         weight: normalizeChannelWeight(weight),
@@ -938,31 +945,31 @@ export function Channels({ createMode = false, editRoute = false }: { createMode
   }, []);
 
   useEffect(() => {
+    // Initialize the form ONCE per route. Depending on `data` here made every
+    // background refetch (window focus, invalidation) reload the saved
+    // config over the user's edits — deleted text reappeared.
+    const routeId = createMode ? "create" : isRouteEdit ? `edit:${routeKey}` : "list";
+    if (initializedRouteRef.current === routeId) return;
     if (createMode) {
+      initializedRouteRef.current = routeId;
       resetForm();
       setView("form");
       return;
     }
-
     if (isRouteEdit) {
-      if (isLoading) {
-        setView("form");
-        return;
-      }
-
+      if (isLoading) { setView("form"); return; }
       const targetChannel = data?.find((channel) => channel.key === routeKey);
+      initializedRouteRef.current = routeId;
       if (!targetChannel) {
-        resetForm();
-        setView("list");
+        resetForm(); setView("list");
         addToast(t("channels.notFound"), "error");
         navigate("/channels", { replace: true });
         return;
       }
-
       openChannelForEdit(targetChannel);
       return;
     }
-
+    initializedRouteRef.current = routeId;
     resetForm();
     setView("list");
   }, [addToast, createMode, data, isLoading, isRouteEdit, navigate, openChannelForEdit, resetForm, routeKey, t]);
@@ -1766,8 +1773,9 @@ export function Channels({ createMode = false, editRoute = false }: { createMode
                     </div>
                     <div className="space-y-2">
                       <Label className="text-sm">Traffic weight (within same priority)</Label>
-                      <Input type="number" min="1" step="1" value={formData.traffic_weight ?? 1}
-                        onChange={(e) => setFormData({ ...formData, traffic_weight: Math.max(1, Number(e.target.value) || 1) })} />
+                      <Input type="number" min="1" step="1" value={formData.traffic_weight ?? ""}
+                        onChange={(e) => setFormData({ ...formData, traffic_weight: e.target.value === "" ? undefined : Math.max(1, Math.trunc(Number(e.target.value)) || 1) })}
+                        onBlur={() => { if (!formData.traffic_weight) setFormData((prev) => ({ ...prev, traffic_weight: 1 })); }} />
                       <p className="text-xs text-muted-foreground">Weighted share vs other channels at the same priority tier.</p>
                     </div>
                     <div className="">

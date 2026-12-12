@@ -254,6 +254,7 @@ export function ApiTest() {
   const [isLoading, setIsLoading] = useState(false)
   const [responseTime, setResponseTime] = useState<number>(0)
   const [statusCode, setStatusCode] = useState<number | null>(null)
+  const [usageText, setUsageText] = useState('')
   const [tokens, setTokens] = useState<Token[]>([])
   const [channels, setChannels] = useState<Channel[]>([])
 
@@ -274,8 +275,21 @@ export function ApiTest() {
           apiClient.getChannels(),
         ])
 
-        setTokens((tokenResponse.data as Token[]) || [])
-        setChannels((channelResponse.data as Channel[]) || [])
+        const loadedTokens = (tokenResponse.data as Token[]) || []
+        const loadedChannels = (channelResponse.data as Channel[]) || []
+        setTokens(loadedTokens)
+        setChannels(loadedChannels)
+        if (loadedTokens.length > 0) {
+          const first = loadedTokens[0]
+          setApiToken((current) => current || first.key)
+          const models = getModelNamesForChannels(
+            getChannelsForToken(first.key, loadedTokens, loadedChannels)
+              .filter((channel) => parseChannelConfig(channel).enabled !== false),
+          )
+          if (models.length > 0) {
+            setModelValue((current) => current || (models.includes('Deep') ? 'Deep' : models[0]))
+          }
+        }
       } catch (error) {
         console.error('Failed to load playground options:', error)
       }
@@ -291,10 +305,14 @@ export function ApiTest() {
     })
   }, [messages])
 
-  const tokenChannels = useMemo(
-    () => apiToken ? getChannelsForToken(apiToken, tokens, channels).filter((channel) => parseChannelConfig(channel).enabled !== false) : [],
-    [apiToken, tokens, channels]
-  )
+  const tokenChannels = useMemo(() => {
+    if (!apiToken) return []
+    const known = tokens.some((token) => token.key === apiToken)
+    // Pasted token not in the saved list: scope unknown, offer all enabled
+    // channels/models so the paste flow still works; server enforces scope.
+    const scoped = known ? getChannelsForToken(apiToken, tokens, channels) : channels
+    return scoped.filter((channel) => parseChannelConfig(channel).enabled !== false)
+  }, [apiToken, tokens, channels])
 
   const selectedChannel = useMemo(
     () => tokenChannels.find((channel) => channel.key === channelKey),
@@ -351,8 +369,15 @@ export function ApiTest() {
 
   const handleTokenChange = (nextToken: string) => {
     setApiToken(nextToken)
-    setModelValue('')
-    setChannelKey('')
+    const known = tokens.some((token) => token.key === nextToken)
+    const scoped = (known ? getChannelsForToken(nextToken, tokens, channels) : channels)
+      .filter((channel) => parseChannelConfig(channel).enabled !== false)
+    if (modelValue && !scoped.some((channel) => channelSupportsModel(channel, modelValue))) {
+      setModelValue('')
+    }
+    if (channelKey && !scoped.some((channel) => channel.key === channelKey)) {
+      setChannelKey('')
+    }
   }
 
   const handleModelChange = (nextModel: string) => {
@@ -509,6 +534,14 @@ export function ApiTest() {
     setMessages((current) => current.map((message) => message.id === messageId ? updater(message) : message))
   }
 
+  const formatUsage = (usage: any): string => {
+    if (!usage || typeof usage !== 'object') return ''
+    const input = usage.prompt_tokens ?? usage.input_tokens ?? 0
+    const output = usage.completion_tokens ?? usage.output_tokens ?? 0
+    const total = usage.total_tokens ?? (input + output)
+    return total ? `${total} tokens (${input} in / ${output} out)` : ''
+  }
+
   const sendConversation = async ({ baseMessages = messages, userMessage }: SendConversationOptions = {}) => {
     if (!apiToken) {
       addToast(t('apiTest.tokenRequired'), 'error')
@@ -557,6 +590,7 @@ export function ApiTest() {
     setMessages(conversationMessages)
     setIsLoading(true)
     setStatusCode(null)
+    setUsageText('')
 
     const startTime = Date.now()
     const isStreaming = body.stream === true
@@ -591,6 +625,15 @@ export function ApiTest() {
           },
         })
         setStatusCode(result.status)
+        for (const line of rawResponseText.split(/\r?\n/)) {
+          const trimmed = line.trim()
+          if (!trimmed.startsWith('data:')) continue
+          try {
+            const payload = JSON.parse(trimmed.slice(5).trim())
+            const formatted = formatUsage(payload.usage)
+            if (formatted) setUsageText(formatted)
+          } catch { /* not JSON */ }
+        }
         updateMessage(assistantMessage.id, (message) => ({
           ...message,
           content: message.content || t('apiTest.emptyReadableResponse'),
@@ -603,6 +646,7 @@ export function ApiTest() {
       updateMessage(assistantMessage.id, (message) => ({ ...message, status: 'idle' }))
       const result = await apiClient.testApi(endpoint, apiToken, body, { channelKey: channelKey || undefined })
       setStatusCode(200)
+      setUsageText(formatUsage((result as any)?.usage))
       updateMessage(assistantMessage.id, (message) => ({
         ...message,
         content: parseAssistantContent(endpoint, result),
@@ -988,6 +1032,9 @@ export function ApiTest() {
                         <Clock className="mr-1 h-3 w-3" aria-hidden="true" />
                         {responseTime}ms
                       </Badge>
+                      {usageText && (
+                        <Badge variant="outline" className="px-2 py-0 text-[11px] font-mono">{usageText}</Badge>
+                      )}
                     </>
                   )}
                   <IconActionButton
@@ -1211,6 +1258,11 @@ export function ApiTest() {
                     </IconActionButton>
                   )}
                 </div>
+                {(!apiToken || !modelValue) && (
+                  <p className="px-1 pt-2 text-xs text-muted-foreground">
+                    {!apiToken ? 'Select or paste an API token above to start.' : 'Pick a model above to start.'}
+                  </p>
+                )}
               </form>
             </CardContent>
           </Card>

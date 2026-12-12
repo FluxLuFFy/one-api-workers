@@ -427,6 +427,20 @@ function ChannelBadges({ channels, emptyText }: ChannelBadgesProps) {
   );
 }
 
+function PricingNumberInput({ value, onCommit, className, placeholder }: {
+  value: number; onCommit: (v: string) => void; className?: string; placeholder?: string;
+}) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const shown = draft ?? (value === 0 ? "" : String(value));
+  return (
+    <Input type="number" min="0" step={PRICING_INPUT_STEP} value={shown} placeholder={placeholder}
+      className={className}
+      onFocus={() => setDraft(value === 0 ? "" : String(value))}
+      onChange={(e) => { setDraft(e.target.value); onCommit(e.target.value); }}
+      onBlur={() => setDraft(null)} />
+  );
+}
+
 export function Pricing() {
   const { t } = useTranslation();
   const [editMode, setEditMode] = useState<EditMode>("cards");
@@ -526,22 +540,30 @@ export function Pricing() {
   );
 
   useEffect(() => {
+    if (!pricingQuery.isFetched) return;
     const normalizedPricing = normalizePricingConfig(pricingQuery.data || {});
     const nextSignature = JSON.stringify(normalizedPricing);
-
     if (skipNextPricingSyncRef.current) {
       skipNextPricingSyncRef.current = false;
       lastSavedSignatureRef.current = nextSignature;
       return;
     }
-
-    setPricingRows(baseRows);
-    setJsonValue(JSON.stringify(normalizedPricing, null, 2));
-    lastSavedSignatureRef.current = nextSignature;
-    hasHydratedRef.current = true;
-    setSaveState("idle");
-    setLastSavedAt(new Date());
-  }, [baseRows, pricingQuery.data]);
+    if (!hasHydratedRef.current) {
+      setPricingRows(baseRows);
+      setJsonValue(JSON.stringify(normalizedPricing, null, 2));
+      lastSavedSignatureRef.current = nextSignature;
+      hasHydratedRef.current = true;
+      setSaveState("idle");
+      setLastSavedAt(new Date());
+      return;
+    }
+    // Refetches must never overwrite in-progress edits; only append new models.
+    setPricingRows((current) => {
+      const known = new Set(current.map((row) => row.model));
+      const additions = baseRows.filter((row) => !known.has(row.model));
+      return additions.length ? [...current, ...additions] : current;
+    });
+  }, [baseRows, pricingQuery.data, pricingQuery.isFetched]);
 
   const saveMutation = useMutation({
     mutationFn: async ({ config }: { config: PricingConfig; source: SaveSource; signature: string }) =>
@@ -686,6 +708,7 @@ export function Pricing() {
   }, [deferredSearchQuery, pricingCards, selectedBillingModes, selectedChannels, selectedTokens]);
 
   const handleRefresh = () => {
+    hasHydratedRef.current = false;
     pricingQuery.refetch();
     channelsQuery.refetch();
     tokensQuery.refetch();
@@ -1016,15 +1039,7 @@ export function Pricing() {
                         {FIELD_META.map((field) => (
                           <label key={field.key} className="flex flex-col gap-0.5 min-w-0">
                             <span className="text-xs font-medium text-muted-foreground">{field.label}</span>
-                            <Input
-                              type="number"
-                              min="0"
-                              step={PRICING_INPUT_STEP}
-                              value={card[field.key]}
-                              onChange={(event) => updateRow(card.model, field.key, event.target.value)}
-                              placeholder={field.placeholder}
-                              className="h-7 border-0 bg-transparent px-2 font-mono text-sm"
-                            />
+                            <PricingNumberInput value={card[field.key]} onCommit={(v) => updateRow(card.model, field.key, v)} placeholder={field.placeholder} className="h-7 border-0 bg-transparent px-2 font-mono text-sm" />
                           </label>
                         ))}
                       </div>
@@ -1082,15 +1097,7 @@ export function Pricing() {
                       {FIELD_META.map((field) => (
                         <label key={field.key} className="flex items-center gap-1 w-32 flex-shrink-0">
                           <span className="flex-shrink-0 text-xs font-medium text-muted-foreground">{field.label}</span>
-                          <Input
-                            type="number"
-                            min="0"
-                            step={PRICING_INPUT_STEP}
-                            value={card[field.key]}
-                            onChange={(event) => updateRow(card.model, field.key, event.target.value)}
-                            placeholder={field.placeholder}
-                            className="h-7 border-0 bg-background/60 px-2 font-mono text-sm"
-                          />
+                          <PricingNumberInput value={card[field.key]} onCommit={(v) => updateRow(card.model, field.key, v)} placeholder={field.placeholder} className="h-7 border-0 bg-background/60 px-2 font-mono text-sm" />
                         </label>
                       ))}
 

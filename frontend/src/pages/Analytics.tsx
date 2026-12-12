@@ -383,7 +383,7 @@ export function Analytics() {
             </CardHeader>
             <CardContent className="flex items-center justify-between text-sm text-muted-foreground">
               <span>{RANGE_OPTIONS.find((option) => option.value === range)?.label}</span>
-              <Clock3 className="h-4 w-4 text-slate-500" />
+              <Clock3 className="h-4 w-4 text-foreground0" />
             </CardContent>
           </Card>
         </div>

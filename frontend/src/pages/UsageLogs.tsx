@@ -143,8 +143,8 @@ const DetailMetric = ({ label, value }: { label: string; value: string | number 
 
   return (
     <div className="flex items-start justify-between gap-4 border-b border-white/10 py-2.5 last:border-b-0">
-      <div className="text-xs font-medium uppercase text-slate-300">{label}</div>
-      <div className={cn("text-right text-slate-50 break-all font-mono text-xs")}>{text}</div>
+      <div className="text-xs font-medium uppercase text-muted-foreground">{label}</div>
+      <div className={cn("text-right text-foreground break-all font-mono text-xs")}>{text}</div>
     </div>
   );
 };
@@ -152,7 +152,7 @@ const DetailMetric = ({ label, value }: { label: string; value: string | number 
 const DetailSection = ({ title, children }: { title: string; children: React.ReactNode }) => {
   return (
     <section className="space-y-2">
-      <div className="text-sm uppercase text-slate-600 font-bold">{title}</div>
+      <div className="text-sm uppercase text-muted-foreground font-bold">{title}</div>
       {children}
     </section>
   );
@@ -532,7 +532,7 @@ export function UsageLogs() {
 
           {selectedItem && (
             <div className="max-h-[70vh] space-y-4 overflow-y-auto pr-1">
-              <section className="overflow-hidden rounded-xl bg-card border p-5 text-slate-50">
+              <section className="overflow-hidden rounded-xl bg-card border p-5 text-card-foreground">
                 <div className="flex flex-col gap-4 xl:flex-row xl:justify-between">
                   <div className="min-w-0 flex-1 flex flex-col">
                     <div className="flex flex-wrap items-center gap-2">
@@ -544,13 +544,13 @@ export function UsageLogs() {
                       </Badge>
                       <Badge
                         variant="outline"
-                        className="rounded-full border-white/10 backdrop-blur-xl bg-white/10 px-3 py-1 text-xs text-slate-100"
+                        className="rounded-full px-3 py-1 text-xs"
                       >
                         {selectedItem.streamMode === "stream" ? t('usageLogs.stream') : t('usageLogs.nonStream')}
                       </Badge>
                       <Badge
                         variant="outline"
-                        className="rounded-full border-white/10 backdrop-blur-xl bg-white/10 px-3 py-1 font-mono text-xs text-slate-100 uppercase"
+                        className="rounded-full px-3 py-1 font-mono text-xs uppercase"
                       >
                         {formatDetailValue(selectedItem.routeId)}
                       </Badge>
@@ -562,28 +562,28 @@ export function UsageLogs() {
                         {formatDetailValue(selectedItem.requestedModel || selectedItem.upstreamModel)}
                       </div>
                       <div className="flex-1"></div>
-                      <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs/5 text-slate-300/80 uppercase">
-                        <div className="border-r border-slate-50/10 pr-4">
+                      <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs/5 text-muted-foreground uppercase">
+                        <div className="border-r border-border pr-4">
                           {t('usageLogs.detailToken')}
                           <br />
-                          <span className="text-slate-100">{formatDetailValue(selectedItem.tokenName)}</span>
+                          <span className="text-foreground">{formatDetailValue(selectedItem.tokenName)}</span>
                         </div>
-                        <div className="border-r border-slate-50/10 pr-4">
+                        <div className="border-r border-border pr-4">
                           {t('usageLogs.detailEndpoint')}
                           <br />
-                          <span className="text-slate-100">{formatDetailValue(selectedItem.providerType)}</span>
+                          <span className="text-foreground">{formatDetailValue(selectedItem.providerType)}</span>
                         </div>
                         <div>
                           {t('usageLogs.detailChannel')}
                           <br />
-                          <span className="text-slate-100">{formatDetailValue(selectedItem.channelKey)}</span>
+                          <span className="text-foreground">{formatDetailValue(selectedItem.channelKey)}</span>
                         </div>
                       </div>
                       <div className="flex-1"></div>
                     </div>
                   </div>
 
-                  <div className="min-w-0 rounded-lg bg-white/[0.04] px-4 py-2 xl:w-[340px] backdrop-blur-xl">
+                  <div className="min-w-0 rounded-lg bg-muted/50 px-4 py-2 xl:w-[340px]">
                     <DetailMetric label={t('usageLogs.labelTotalCost')} value={formatCurrency(selectedItem.totalCost, displayDecimals)} />
                     <DetailMetric label={t('usageLogs.labelLatency')} value={formatDuration(selectedItem.latencyMs)} />
                     <DetailMetric label={t('usageLogs.labelTotalTokens')} value={formatCompactNumber(selectedItem.totalTokens)} />

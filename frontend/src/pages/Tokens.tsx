@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useParams } from "react-router-dom";
 import { apiClient } from "@/api/client";
@@ -114,6 +114,7 @@ export function Tokens({ createMode = false, editRoute = false }: { createMode?:
   const [selectedChannels, setSelectedChannels] = useState<string[]>([]);
   const [searchQuery, setSearchQuery] = useState("");
   const [openMenu, setOpenMenu] = useState<string | null>(null);
+  const initializedRouteRef = useRef<string | null>(null);
 
   const { addToast } = useToast();
   const queryClient = useQueryClient();
@@ -224,34 +225,27 @@ export function Tokens({ createMode = false, editRoute = false }: { createMode?:
   }, [displayDecimals]);
 
   useEffect(() => {
+    // Initialize once per route; refetches must not reload saved values
+    // over in-progress edits (deleted text reappearing).
+    const routeId = createMode ? "create" : isRouteEdit ? `edit:${routeKey}` : "list";
+    if (initializedRouteRef.current === routeId) return;
     if (createMode) {
-      resetForm();
-      setTokenKey(generateTokenKey());
-      setView("form");
-      return;
+      initializedRouteRef.current = routeId;
+      resetForm(); setTokenKey(generateTokenKey()); setView("form"); return;
     }
-
     if (isRouteEdit) {
-      if (isLoading) {
-        setView("form");
-        return;
-      }
-
+      if (isLoading) { setView("form"); return; }
       const targetToken = data?.find((token) => token.key === routeKey);
+      initializedRouteRef.current = routeId;
       if (!targetToken) {
-        resetForm();
-        setView("list");
+        resetForm(); setView("list");
         addToast(t('tokens.notFound'), "error");
-        navigate("/tokens", { replace: true });
-        return;
+        navigate("/tokens", { replace: true }); return;
       }
-
-      openTokenForEdit(targetToken);
-      return;
+      openTokenForEdit(targetToken); return;
     }
-
-    resetForm();
-    setView("list");
+    initializedRouteRef.current = routeId;
+    resetForm(); setView("list");
   }, [addToast, createMode, data, isLoading, isRouteEdit, navigate, openTokenForEdit, resetForm, routeKey, t]);
 
   const closeForm = () => {

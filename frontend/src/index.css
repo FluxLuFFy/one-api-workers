@@ -226,48 +226,7 @@
       0 12px 24px -4px hsl(0 0% 0% / 0.3);
   }
 
-  /* Subtle top glow, purple only as an accent wash */
   .grid-pattern { background-image: none; }
-
-  /* Shimmer effect */
-  @keyframes shimmer {
-    0% { background-position: -200% 0; }
-    100% { background-position: 200% 0; }
-  }
-
-  .shimmer {
-    background: linear-gradient(
-      90deg,
-      transparent 0%,
-      hsl(234 89% 60% / 0.06) 50%,
-      transparent 100%
-    );
-    background-size: 200% 100%;
-    animation: shimmer 3s ease-in-out infinite;
-  }
-
-  /* Pulse glow */
-  @keyframes pulse-glow {
-    0%, 100% { opacity: 0.4; }
-    50% { opacity: 0.8; }
-  }
-
-  .pulse-glow {
-    animation: pulse-glow 3s ease-in-out infinite;
-  }
-
-  /* Grid pattern for backgrounds */
-  .grid-pattern {
-    background-image: linear-gradient(hsl(220 9% 46% / 0.03) 1px, transparent 1px),
-                       linear-gradient(90deg, hsl(220 9% 46% / 0.03) 1px, transparent 1px);
-    background-size: 32px 32px;
-  }
-
-  .dark .grid-pattern {
-    background-image: linear-gradient(hsl(0 0% 100% / 0.02) 1px, transparent 1px),
-                       linear-gradient(90deg, hsl(0 0% 100% / 0.02) 1px, transparent 1px);
-    background-size: 32px 32px;
-  }
 }
 
 /* Phase 5: data-dense console polish */

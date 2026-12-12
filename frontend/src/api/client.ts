@@ -36,6 +36,7 @@ let onError: ((error: ApiError) => void) | null = null
 
 type RequestBehavior = {
   skipUnauthorizedHandler?: boolean
+  preserveErrorMessage?: boolean
 }
 
 type TestApiOptions = {
@@ -87,7 +88,9 @@ async function responseInterceptor(response: Response, behavior: RequestBehavior
     try {
       // 尝试解析为 JSON
       const errorData = JSON.parse(responseText)
-      if (typeof errorData?.message === 'string') {
+      if (typeof errorData?.error?.message === 'string') {
+        errorMessage = errorData.error.message
+      } else if (typeof errorData?.message === 'string') {
         errorMessage = errorData.message
       } else if (typeof errorData?.error === 'string') {
         errorMessage = errorData.error
@@ -101,8 +104,8 @@ async function responseInterceptor(response: Response, behavior: RequestBehavior
 
     const error = new ApiError(errorMessage, response.status)
 
-    // 处理特定状态码
-    switch (response.status) {
+    // 处理特定状态码 (playground/upstream errors keep their real message)
+    if (!behavior.preserveErrorMessage) switch (response.status) {
       case 401:
         if (!behavior.skipUnauthorizedHandler) {
           clearAdminCredentials()
@@ -347,7 +350,7 @@ export const apiClient = {
       }
     }
 
-    return responseInterceptor(response)
+    return responseInterceptor(response, { skipUnauthorizedHandler: true, preserveErrorMessage: true })
   },
 
   testApiStream: async (endpoint: string, token: string, body: unknown, options: TestApiStreamOptions): Promise<TestApiStreamResult> => {
@@ -369,7 +372,7 @@ export const apiClient = {
     })
 
     if (!response.ok) {
-      await responseInterceptor(response)
+      await responseInterceptor(response, { skipUnauthorizedHandler: true, preserveErrorMessage: true })
     }
 
     if (!response.body) {

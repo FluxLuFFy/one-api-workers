@@ -168,3 +168,21 @@ test channel's model. Test data cleaned up afterwards; R2 bucket contains
 - Deploy script recreated at /tmp/deploy_one_api.py (bindings DB, CONFIG_R2,
   ASSETS, DISABLE_ANALYTICS_QUERIES=false, ADMIN_TOKEN). Note ~15s
   propagation after PUT before new routes answer.
+
+## Update 2026-12-12: console bugfix pass
+- Root cause of "deleted text reappears": channel/token form-init effects
+  depended on query data, so background refetches reloaded saved config over
+  edits. Forms now initialize once per route; pricing/settings hydrate once
+  (refetch only appends new pricing rows); numeric/comma-list inputs use
+  draft text so clearing a field sticks.
+- Playground: auto-selects first saved token + Deep model, pasted unknown
+  tokens still offer enabled models, valid selections survive token edits,
+  usage + latency badges, upstream error messages preserved (no admin
+  logout on playground 401).
+- Provider early errors are OpenAI-style JSON (model_not_supported etc.),
+  not plain text. Removed glow/grid/shimmer CSS; usage-log detail uses
+  theme tokens (was hardcoded slate, broken in light mode).
+- Test residue purged from request_logs: Nope + NoSuchModelXYZ rows.
+  Bansos channel/models are the user's, untouched.
+- Deploy metadata MUST include {"type":"assets","name":"ASSETS"} binding
+  or console 500s while /v1 still works.

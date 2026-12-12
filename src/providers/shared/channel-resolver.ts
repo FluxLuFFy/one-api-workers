@@ -15,6 +15,10 @@ import {
     writeUsageSuccessEvent,
 } from "../../analytics/usage-logger"
 
+
+const jsonError = (c: any, message: string, status: number, code: string) =>
+    c.json({ error: { message, type: status === 401 ? "invalid_request_error" : status >= 500 ? "server_error" : "invalid_request_error", code } }, status);
+
 export type ResolvedChannelCandidate = {
     key: string
     config: ChannelConfig
@@ -102,13 +106,13 @@ export const resolveChannel = async (
     const apiKey = getApiKeyFromHeaders(c);
     if (!apiKey) {
         await logEarlyFailure({ errorCode: "missing_api_key", errorSummary: "Authorization header or x-api-key not found", status: 401 });
-        return c.text("Authorization header or x-api-key not found", 401);
+        return jsonError(c, "Authorization header or x-api-key not found", 401, "missing_api_key");
     }
 
     const tokenInfo = await fetchTokenData(c, apiKey);
     if (!tokenInfo) {
         await logEarlyFailure({ apiKey, tokenName: "(invalid key)", errorCode: "invalid_api_key", errorSummary: "Invalid API key", status: 401 });
-        return c.text("Invalid API key", 401);
+        return jsonError(c, "Invalid API key", 401, "invalid_api_key");
     }
 
     const { tokenData, usage } = tokenInfo;
@@ -118,7 +122,7 @@ export const resolveChannel = async (
 
     if (!channelsResult.results || channelsResult.results.length === 0) {
         await logEarlyFailure({ apiKey, tokenName: earlyTokenName, errorCode: "no_channels", errorSummary: "No available channels for this token", status: 401 });
-        return c.text("No available channels for this token", 401);
+        return jsonError(c, "No available channels for this token", 401, "no_channels");
     }
 
     let requestBody: any;
@@ -126,14 +130,14 @@ export const resolveChannel = async (
         requestBody = await c.req.json();
     } catch (error) {
         await logEarlyFailure({ apiKey, tokenName: earlyTokenName, errorCode: "invalid_json", errorSummary: "Invalid JSON body", status: 400 });
-        return c.text("Invalid JSON body", 400);
+        return jsonError(c, "Invalid JSON body", 400, "invalid_json");
     }
     const requestedModel = requestBody && typeof requestBody === "object" && !Array.isArray(requestBody)
         ? requestBody.model
         : undefined;
     if (!requestedModel || typeof requestedModel !== "string") {
         await logEarlyFailure({ apiKey, tokenName: earlyTokenName, errorCode: "model_required", errorSummary: "Model is required", status: 400 });
-        return c.text("Model is required", 400);
+        return jsonError(c, "Model is required", 400, "model_required");
     }
 
     // Rate limits + budget caps (per token), OpenAI-style 429/402.
@@ -228,20 +232,15 @@ export const resolveChannel = async (
     if (availableChannels.length === 0) {
         if (hasDisabledMatchingChannel) {
             await logEarlyFailure({ apiKey, tokenName: earlyTokenName, requestedModel, errorCode: "channel_disabled", errorSummary: `No enabled channels available for model: ${requestedModel}`, status: 503 });
-            return c.text(`No enabled channels available for model: ${requestedModel}. Please enable a channel first.`, 503);
+            return jsonError(c, `No enabled channels available for model: ${requestedModel}. Please enable a channel first.`, 503, "channel_disabled");
         }
         if (wrongTypeMatchingTypes.size > 0) {
             const types = [...wrongTypeMatchingTypes].join(", ");
             await logEarlyFailure({ apiKey, tokenName: earlyTokenName, requestedModel, errorCode: "channel_type_mismatch", errorSummary: `Model ${requestedModel} is configured only on channel type(s) ${types}, which cannot serve this route (${routeId})`, status: 400 });
-            return c.text(
-                `Model ${requestedModel} is configured only on channel type(s) ${types}, `
-                + `which cannot serve this route (${routeId}). `
-                + `Use a channel type supported by this route, or call the route that matches the channel type.`,
-                400
-            );
+            return jsonError(c, `Model ${requestedModel} is configured only on channel type(s) ${types}, which cannot serve this route (${routeId}). Use a channel type supported by this route, or call the route that matches the channel type.`, 400, "channel_type_mismatch");
         }
         await logEarlyFailure({ apiKey, tokenName: earlyTokenName, requestedModel, errorCode: "model_not_supported", errorSummary: `Model not supported: ${requestedModel}. Please configure models.`, status: 400 });
-        return c.text(`Model not supported: ${requestedModel}. Please configure models.`, 400);
+        return jsonError(c, `Model not supported: ${requestedModel}. Please configure models.`, 400, "model_not_supported");
     }
 
     const requestedChannelKey = c.req.raw.headers.get('x-channel-key')?.trim();
@@ -249,13 +248,13 @@ export const resolveChannel = async (
         const hasTokenAccessToChannel = channelsResult.results.some((row) => row.key === requestedChannelKey);
         if (!hasTokenAccessToChannel) {
             await logEarlyFailure({ apiKey, tokenName: earlyTokenName, requestedModel, errorCode: "channel_forbidden", errorSummary: `Token is not allowed to use channel: ${requestedChannelKey}`, status: 403 });
-            return c.text(`Token is not allowed to use channel: ${requestedChannelKey}`, 403);
+            return jsonError(c, `Token is not allowed to use channel: ${requestedChannelKey}`, 403, "channel_forbidden");
         }
 
         const selectedChannel = availableChannels.find((channel) => channel.key === requestedChannelKey);
         if (!selectedChannel) {
             await logEarlyFailure({ apiKey, tokenName: earlyTokenName, requestedModel, errorCode: "channel_unsupported", errorSummary: `Channel does not support this route or model: ${requestedChannelKey}`, status: 400 });
-            return c.text(`Channel does not support this route or model: ${requestedChannelKey}`, 400);
+            return jsonError(c, `Channel does not support this route or model: ${requestedChannelKey}`, 400, "channel_unsupported");
         }
 
         availableChannels = [selectedChannel];
@@ -277,7 +276,7 @@ export const resolveChannel = async (
 
         if (availableChannels.length === 0) {
             await logEarlyFailure({ apiKey, tokenName: earlyTokenName, requestedModel, errorCode: "quota_exceeded", errorSummary: "Quota exceeded for paid models", status: 402 });
-            return c.text("Quota exceeded for paid models", 402);
+            return jsonError(c, "Quota exceeded for paid models", 402, "quota_exceeded");
         }
     }
 

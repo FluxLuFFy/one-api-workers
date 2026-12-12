@@ -68,8 +68,11 @@ function GatewayFeaturesSection() {
       addToast("Gateway features saved", "success");
     } catch { addToast("Failed to save gateway features", "error"); }
   };
-  const list = (v: string[]) => v.join(", ");
   const parseList = (v: string) => v.split(",").map((x) => x.trim()).filter(Boolean);
+  const [keywordDraft, setKeywordDraft] = useState<string | null>(null);
+  const [modelDraft, setModelDraft] = useState<string | null>(null);
+  const [ttlDraft, setTtlDraft] = useState<string | null>(null);
+  const [capDraft, setCapDraft] = useState<string | null>(null);
   return (
     <section className="space-y-4">
       <div>
@@ -80,23 +83,23 @@ function GatewayFeaturesSection() {
         <label className="flex items-center justify-between gap-3 text-sm">Global response cache
           <Switch checked={features.cache.enabled} onCheckedChange={(v) => save({ ...features, cache: { ...features.cache, enabled: v } })} /></label>
         <label className="space-y-1.5 text-sm"><span className="text-muted-foreground">Cache TTL (seconds)</span>
-          <Input type="number" value={features.cache.ttlSeconds}
-            onChange={(e) => setFeatures({ ...features, cache: { ...features.cache, ttlSeconds: Number(e.target.value) } })}
-            onBlur={() => save(features)} /></label>
+          <Input type="number" min="0" value={ttlDraft ?? features.cache.ttlSeconds}
+            onChange={(e) => { setTtlDraft(e.target.value); setFeatures({ ...features, cache: { ...features.cache, ttlSeconds: Number(e.target.value) || 0 } }); }}
+            onBlur={() => { setTtlDraft(null); save(features); }} /></label>
         <label className="flex items-center justify-between gap-3 text-sm">Scrub PII / secrets from prompts
           <Switch checked={features.guardrails.scrubPii} onCheckedChange={(v) => save({ ...features, guardrails: { ...features.guardrails, scrubPii: v } })} /></label>
         <label className="space-y-1.5 text-sm"><span className="text-muted-foreground">Max output tokens (0 = no cap)</span>
-          <Input type="number" value={features.guardrails.maxOutputTokens}
-            onChange={(e) => setFeatures({ ...features, guardrails: { ...features.guardrails, maxOutputTokens: Number(e.target.value) } })}
-            onBlur={() => save(features)} /></label>
+          <Input type="number" min="0" value={capDraft ?? features.guardrails.maxOutputTokens}
+            onChange={(e) => { setCapDraft(e.target.value); setFeatures({ ...features, guardrails: { ...features.guardrails, maxOutputTokens: Number(e.target.value) || 0 } }); }}
+            onBlur={() => { setCapDraft(null); save(features); }} /></label>
         <label className="space-y-1.5 text-sm"><span className="text-muted-foreground">Blocked keywords (comma separated)</span>
-          <Input value={list(features.guardrails.blockedKeywords)}
-            onChange={(e) => setFeatures({ ...features, guardrails: { ...features.guardrails, blockedKeywords: parseList(e.target.value) } })}
-            onBlur={() => save(features)} /></label>
+          <Input value={keywordDraft ?? features.guardrails.blockedKeywords.join(", ")}
+            onChange={(e) => { setKeywordDraft(e.target.value); setFeatures({ ...features, guardrails: { ...features.guardrails, blockedKeywords: parseList(e.target.value) } }); }}
+            onBlur={() => { setKeywordDraft(null); save(features); }} /></label>
         <label className="space-y-1.5 text-sm"><span className="text-muted-foreground">Blocked models (comma separated)</span>
-          <Input value={list(features.guardrails.blockedModels)}
-            onChange={(e) => setFeatures({ ...features, guardrails: { ...features.guardrails, blockedModels: parseList(e.target.value) } })}
-            onBlur={() => save(features)} /></label>
+          <Input value={modelDraft ?? features.guardrails.blockedModels.join(", ")}
+            onChange={(e) => { setModelDraft(e.target.value); setFeatures({ ...features, guardrails: { ...features.guardrails, blockedModels: parseList(e.target.value) } }); }}
+            onBlur={() => { setModelDraft(null); save(features); }} /></label>
       </div>
     </section>
   );
@@ -124,7 +127,7 @@ export function SystemSettings() {
   }, [currentSignature]);
 
   useEffect(() => {
-    if (!systemConfigQuery.isFetched || !systemConfigQuery.data) {
+    if (!systemConfigQuery.isFetched || !systemConfigQuery.data || hasHydratedRef.current) {
       return;
     }
 
