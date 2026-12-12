@@ -89,10 +89,19 @@ type ChannelModelMapping = {
     default_params?: Record<string, unknown>;
 }
 
+type ChannelEndpoint = {
+    id: string;
+    label?: string;
+    endpoint: string; // base URL for this upstream
+    api_key: string; // key paired with this endpoint
+    enabled?: boolean;
+}
+
 type ChannelConfig = {
     name: string;
     type: ChannelType;
-    endpoint: string;
+    endpoint: string; // legacy: first enabled endpoint URL
+    endpoints?: ChannelEndpoint[]; // multi-endpoint failover list, tried in order
     enabled?: boolean;
     weight?: number; // priority tier P0-P5, higher tried first
     traffic_weight?: number; // weighted share within same priority tier

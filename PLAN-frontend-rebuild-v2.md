@@ -32,12 +32,12 @@ and verified, **partial** = started/inconsistent, **todo** = not fixed.
 | 3 | Typography (121–180) | 50 | 8 | 2 | Phase 0 type/format + Phase 1 |
 | 4 | Buttons & Actions (181–240) | 50 | 8 | 2 | Phase 1 Button/ActionBar, all pages |
 | 5 | Forms & Inputs (241–300) | 48 | 10 | 2 | Phase 1 FormField + Phases 4–7 forms |
-| 6 | Channels (301–360) | 52 | 6 | 2 | Phase 4 channels list/form split |
+| 6 | Channels (301–360) | 55 | 4 | 1 | Phase 4 channels list/form split |
 | 7 | Tokens/Pricing/Settings (361–420) | 50 | 8 | 2 | Phase 5 tokens/pricing, Phase 7 settings |
 | 8 | Analytics & Data (421–480) | 50 | 8 | 2 | Phase 3 overview/analytics, Phase 7 logs |
 | 9 | Playground (481–540) | 52 | 6 | 2 | Phase 6 playground rebuild |
 | 10 | States/Feedback/Polish (541–600) | 50 | 8 | 2 | Phase 1 states + Phase 8 polish |
-| | **Total** | **508** | **73** | **19** | **600 accounted** |
+| | **Total** | **511** | **71** | **18** | **600 accounted** |
 
 Already done (do not re-plan as new): form hydration/deleted-text fix, draft-text
 numeric/list inputs, playground auto-select token+Deep and selection survival,
@@ -284,7 +284,7 @@ Final sign-off only when matrix = 600 done and Deep + Bansos still answering.
 
 - Phases 6+7+8 preview-only: playground Responses/View-request, settings 5 sections, logs drawer, Quick Start page, route code-split (main 605kB, pages 18-45kB), guard tests 61/61.
 - STOP-ORDER STATE: prod api.hosters.club has Phases 0+1+2+4 only (deployed 10:40 IST before stop order read); Phases 3/5/6/7/8 are preview-only at https://one-api-preview.drsudo.workers.dev (assets-only worker proxying /api+/v1 to prod; login with own admin token). NO further prod deploy without Nihal approval.
-- Matrix 508 done / 73 partial / 19 todo: remainder is visual/browser verification (no live-browser click test for builder; Nihal preview check pending) plus minor per-page polish not individually evidenced. Not claiming 600.
+- Matrix 511 done / 71 partial / 18 todo: remainder is visual/browser verification (no live-browser click test for builder; Nihal preview check pending) plus minor per-page polish not individually evidenced. Not claiming 600.
 
 ## Final gate cross-check (2026-12-12)
 - PLAN-gateway-upgrade: P1 pricing/cacheCreation/auto-sync DONE (Deep rates still
@@ -301,3 +301,10 @@ Final sign-off only when matrix = 600 done and Deep + Bansos still answering.
 - Untitled spot-check every page: zero hardcoded hex in pages (theme-color meta
   only), zero non-semantic palette classes, zero gradient/glass/glow, radius
   8/12/pill, semibold-only headings, purple actions/active only.
+
+- 2026-12-12 multi-endpoint failover + prod approval: Nihal approved preview UI
+  ("ui is much better now") and ordered deploy; Phases 3/5/6/7/8 + multi-endpoint
+  failover deployed to prod api.hosters.club and preview updated. Channels
+  52/6/2 -> 55/4/1 (key rotation UX, multiple keys/endpoints, endpoint health
+  visibility closed by endpoints UI + health badges). Total 511/71/18.
+  Remainder still visual polish not individually evidenced; not claiming 600.

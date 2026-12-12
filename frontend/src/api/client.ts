@@ -13,6 +13,7 @@ import {
   AdminLoginResponse,
   UsageLogFilters,
   UsageLogSearchData,
+  EndpointHealth,
 } from '@/types'
 import { clearAdminCredentials } from '@/lib/admin-auth'
 import i18n, { getCurrentLanguage } from '@/i18n'
@@ -232,6 +233,18 @@ export const apiClient = {
 
   deleteChannel: (key: string) =>
     request(`/api/admin/channel/${encodeURIComponent(key)}`, { method: 'DELETE' }),
+
+  getEndpointHealth: (key: string) =>
+    request<ApiResponse<EndpointHealth[]>>(
+      `/api/admin/channels/${encodeURIComponent(key)}/endpoint-health`,
+      { method: 'GET' },
+    ),
+
+  resetEndpointHealth: (key: string, endpointId: string) =>
+    request<ApiResponse<boolean>>(
+      `/api/admin/channels/${encodeURIComponent(key)}/endpoint-health/${encodeURIComponent(endpointId)}/reset`,
+      { method: 'POST' },
+    ),
 
   // Token APIs
   getTokens: () => request<ApiResponse>('/api/admin/token', { method: 'GET' }),

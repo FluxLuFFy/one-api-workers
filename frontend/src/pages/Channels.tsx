@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useParams } from "react-router-dom";
 import { apiClient } from "@/api/client";
-import { Channel, ChannelConfig, ChannelModelMapping } from "@/types";
+import { Channel, ChannelConfig, ChannelEndpoint, ChannelModelMapping, EndpointHealth } from "@/types";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { ButtonGroup } from "@/components/ui/button-group";
@@ -33,6 +33,11 @@ import {
   SlidersHorizontal,
   Activity,
   Copy,
+  Eye,
+  EyeOff,
+  ChevronUp,
+  ChevronDown,
+  RotateCcw,
 } from "lucide-react";
 import { PageContainer } from "@/components/ui/page-container";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -48,6 +53,124 @@ type ChannelStatusFilter = "all" | "enabled" | "disabled";
 type JsonObject = Record<string, unknown>;
 type ModelRow = { id: string; name: string; enabled: boolean; default_params?: JsonObject };
 type FetchedModelCandidate = { id: string; label: string };
+// One editable failover entry: a base URL paired with its own key. Rows are
+// local form state (never refetch-overwritten) so deleting text sticks.
+type EndpointRow = { id: string; label: string; endpoint: string; api_key: string; enabled: boolean };
+
+let endpointIdCounter = 0;
+const createEndpointId = (): string => {
+  endpointIdCounter += 1;
+  const random = typeof crypto !== "undefined" && "randomUUID" in crypto
+    ? crypto.randomUUID().slice(0, 8)
+    : Math.random().toString(36).slice(2, 10);
+  return `ep-${random}-${endpointIdCounter}`;
+};
+
+const createEmptyEndpointRow = (endpoint = "", id = createEndpointId()): EndpointRow => ({
+  id,
+  label: "",
+  endpoint,
+  api_key: "",
+  enabled: true,
+});
+
+const isEmptyEndpointRow = (row: EndpointRow): boolean =>
+  !row.label.trim() && !row.endpoint.trim() && !row.api_key.trim();
+
+const isCompleteEndpointRow = (row: EndpointRow): boolean =>
+  Boolean(row.endpoint.trim() && row.api_key.trim());
+
+// Rows -> config entries: blank rows drop out, fields trim, label omits when empty.
+const endpointRowsToEntries = (rows: EndpointRow[]): ChannelEndpoint[] =>
+  rows
+    .filter((row) => !isEmptyEndpointRow(row))
+    .map((row) => {
+      const entry: ChannelEndpoint = {
+        id: row.id,
+        endpoint: row.endpoint.trim(),
+        api_key: row.api_key.trim(),
+        enabled: row.enabled !== false,
+      };
+      if (row.label.trim()) entry.label = row.label.trim();
+      return entry;
+    });
+
+// Legacy mirror for backward compat: first enabled (complete) URL + enabled keys.
+const legacyEndpointMirror = (entries: ChannelEndpoint[]): { endpoint: string; api_keys: string[] } => {
+  const enabledComplete = entries.filter((e) => e.enabled !== false && e.endpoint && e.api_key);
+  const keys = enabledComplete.length > 0
+    ? enabledComplete.map((e) => e.api_key)
+    : entries.filter((e) => e.enabled !== false && e.api_key).map((e) => e.api_key);
+  return {
+    endpoint: enabledComplete[0]?.endpoint || entries[0]?.endpoint || "",
+    api_keys: [...new Set(keys)],
+  };
+};
+
+// Normalize stored endpoints, or synthesize one row per legacy key on the
+// legacy URL (ids ep-1, ep-2, ... matching the backend's migration).
+// Partial entries (URL or key missing) are kept so the form can fix them.
+const normalizeEndpointEntries = (config: ChannelConfig, mergedKeys: string[]): ChannelEndpoint[] => {
+  const seenIds = new Set<string>();
+  const dedupeId = (rawId: unknown, index: number): string => {
+    let id = typeof rawId === "string" && rawId.trim() ? rawId.trim() : `ep-${index + 1}`;
+    while (seenIds.has(id)) id = `${id}-${index + 1}`;
+    seenIds.add(id);
+    return id;
+  };
+  if (Array.isArray(config.endpoints) && config.endpoints.length > 0) {
+    const entries: ChannelEndpoint[] = [];
+    config.endpoints.forEach((raw, index) => {
+      if (!raw || typeof raw !== "object") return;
+      const endpoint = typeof raw.endpoint === "string" ? raw.endpoint.trim() : "";
+      const apiKey = typeof raw.api_key === "string" ? raw.api_key.trim() : "";
+      const label = typeof raw.label === "string" ? raw.label.trim() : "";
+      if (!endpoint && !apiKey && !label) return;
+      const entry: ChannelEndpoint = {
+        id: dedupeId(raw.id, index),
+        endpoint,
+        api_key: apiKey,
+        enabled: raw.enabled !== false,
+      };
+      if (label) entry.label = label;
+      entries.push(entry);
+    });
+    if (entries.length > 0) return entries;
+  }
+  const legacyEndpoint = typeof config.endpoint === "string" ? config.endpoint.trim() : "";
+  return mergedKeys.map((key, index) => ({
+    id: dedupeId(undefined, index),
+    endpoint: legacyEndpoint,
+    api_key: key,
+    enabled: true,
+  }));
+};
+
+const buildEndpointRows = (config: ChannelConfig): EndpointRow[] => {
+  const entries = config.endpoints || [];
+  if (entries.length === 0) return [createEmptyEndpointRow(config.endpoint || "", "ep-1")];
+  return entries.map((entry) => ({
+    id: entry.id,
+    label: entry.label || "",
+    endpoint: entry.endpoint || "",
+    api_key: entry.api_key || "",
+    enabled: entry.enabled !== false,
+  }));
+};
+
+// Returns a validation message, or null when the rows can be saved.
+const validateEndpointRows = (rows: EndpointRow[]): string | null => {
+  const partialIndex = rows.findIndex(
+    (row) => !isEmptyEndpointRow(row) && !isCompleteEndpointRow(row),
+  );
+  if (partialIndex >= 0) {
+    return `Endpoint ${partialIndex + 1} needs both a URL and an API key — complete it or remove it.`;
+  }
+  if (!rows.some((row) => row.enabled !== false && isCompleteEndpointRow(row))) {
+    return "At least one enabled endpoint with a URL and API key is required.";
+  }
+  return null;
+};
 
 const channelTypes = [
   "openai", "openai-responses", "claude", "claude-to-openai", "gemini",
@@ -91,6 +214,7 @@ const createDefaultChannelFormData = (): ChannelConfig => ({
   name: "",
   type: "openai",
   endpoint: "",
+  endpoints: [],
   enabled: true,
   weight: 0,
   api_keys: [],
@@ -121,10 +245,6 @@ const parseApiKeys = (value: string): string[] => {
       seen.add(line);
       return true;
     });
-};
-
-const formatApiKeys = (apiKeys?: string[]): string => {
-  return (apiKeys || []).join("\n");
 };
 
 const normalizeDefaultParams = (defaultParams: unknown): JsonObject | undefined => {
@@ -222,13 +342,17 @@ const normalizeChannelFormConfig = (config: ChannelConfig): ChannelConfig => {
   const rawApiKeys = Array.isArray(config.api_keys) ? config.api_keys : [];
   const mergedKeys = parseApiKeys([legacyApiKey, ...rawApiKeys].join("\n"));
   const models = getChannelModels(config);
+  const endpoints = normalizeEndpointEntries(config, mergedKeys);
+  const mirror = legacyEndpointMirror(endpoints);
 
   return {
     ...config,
     api_key: undefined,
     enabled: config.enabled ?? true,
     weight: normalizeChannelWeight(config.weight),
-    api_keys: mergedKeys,
+    endpoint: mirror.endpoint || (typeof config.endpoint === "string" ? config.endpoint : ""),
+    endpoints,
+    api_keys: mirror.api_keys,
     auto_retry: config.auto_retry ?? true,
     auto_rotate: config.auto_rotate ?? true,
     models,
@@ -595,7 +719,11 @@ export function Channels({ createMode = false, editRoute = false }: { createMode
   const [formData, setFormData] = useState<ChannelConfig>(createDefaultChannelFormData());
   const [channelKey, setChannelKey] = useState("");
   const [jsonValue, setJsonValue] = useState("");
-  const [apiKeysInput, setApiKeysInput] = useState("");
+  const [endpointRows, setEndpointRows] = useState<EndpointRow[]>([createEmptyEndpointRow("", "ep-1")]);
+  const [visibleKeyIds, setVisibleKeyIds] = useState<Set<string>>(new Set());
+  const [testingEndpointId, setTestingEndpointId] = useState<string | null>(null);
+  const [resettingEndpointId, setResettingEndpointId] = useState<string | null>(null);
+  const [endpointTestResults, setEndpointTestResults] = useState<Record<string, string>>({});
   const [modelRows, setModelRows] = useState<ModelRow[]>([createEmptyModelRow()]);
   const [modelJsonValue, setModelJsonValue] = useState("[]");
   const [searchQuery, setSearchQuery] = useState("");
@@ -649,10 +777,14 @@ export function Channels({ createMode = false, editRoute = false }: { createMode
 
   const loadFormConfig = (config: ChannelConfig, key = "") => {
     const normalizedConfig = normalizeChannelFormConfig(config);
-    setSavedSnapshot(JSON.stringify({ c: normalizedConfig, k: key, a: formatApiKeys(normalizedConfig.api_keys), m: buildRowsFromModels(normalizedConfig.models || []) }));
+    const rows = buildEndpointRows(normalizedConfig);
+    const rowsFromModels = buildRowsFromModels(normalizedConfig.models || []);
+    setSavedSnapshot(JSON.stringify({ c: normalizedConfig, k: key, e: rows, m: rowsFromModels, j: "" }));
     setFormData(normalizedConfig);
-    setApiKeysInput(formatApiKeys(normalizedConfig.api_keys));
-    setModelRows(buildRowsFromModels(normalizedConfig.models || []));
+    setEndpointRows(rows);
+    setVisibleKeyIds(new Set());
+    setEndpointTestResults({});
+    setModelRows(rowsFromModels);
     setModelJsonValue(serializeModels(normalizedConfig.models || []));
     setModelEditorMode("visual");
     return normalizedConfig;
@@ -674,6 +806,24 @@ export function Channels({ createMode = false, editRoute = false }: { createMode
       return response.data as Channel[];
     },
   });
+
+  // Per-endpoint health for the channel being edited. Kept apart from the
+  // form rows: a refetch only repaints badges, never the user's edits.
+  // Silent on failure (older backend / no health rows yet) -> badges "Unknown".
+  const endpointHealthQuery = useQuery({
+    queryKey: ["endpoint-health", editingKey],
+    enabled: Boolean(editingKey) && view === "form",
+    retry: false,
+    queryFn: async () => {
+      const response = await apiClient.getEndpointHealth(editingKey as string);
+      return (response.data || []) as EndpointHealth[];
+    },
+  });
+  const endpointHealthById = useMemo(() => {
+    const map = new Map<string, EndpointHealth>();
+    (endpointHealthQuery.data || []).forEach((health) => map.set(health.endpoint_id, health));
+    return map;
+  }, [endpointHealthQuery.data]);
 
   useEffect(() => {
     const handleClick = () => setOpenMenu(null);
@@ -842,9 +992,121 @@ export function Channels({ createMode = false, editRoute = false }: { createMode
     onError: (error: Error) => addToast(error.message, "error"),
   });
 
+  // Rows are the source of truth; formData mirrors endpoints + legacy
+  // endpoint/api_keys so JSON mode, snapshots and saves stay in sync.
+  const updateEndpointRows = (nextRows: EndpointRow[]) => {
+    setEndpointRows(nextRows);
+    const entries = endpointRowsToEntries(nextRows);
+    const mirror = legacyEndpointMirror(entries);
+    setFormData((prev) => ({
+      ...prev,
+      endpoints: entries,
+      endpoint: mirror.endpoint,
+      api_keys: mirror.api_keys,
+    }));
+  };
+
+  const updateEndpointRow = (index: number, patch: Partial<EndpointRow>) => {
+    updateEndpointRows(endpointRows.map((row, i) => (i === index ? { ...row, ...patch } : row)));
+  };
+
+  const addEndpointRow = () => {
+    // Prefill the first row's URL: the common case is another key, same host.
+    updateEndpointRows([...endpointRows, createEmptyEndpointRow(endpointRows[0]?.endpoint || "")]);
+  };
+
+  const removeEndpointRow = (index: number) => {
+    const nextRows = endpointRows.filter((_, i) => i !== index);
+    updateEndpointRows(nextRows.length > 0 ? nextRows : [createEmptyEndpointRow()]);
+  };
+
+  const moveEndpointRow = (index: number, direction: -1 | 1) => {
+    const target = index + direction;
+    if (target < 0 || target >= endpointRows.length) return;
+    const nextRows = [...endpointRows];
+    [nextRows[index], nextRows[target]] = [nextRows[target], nextRows[index]];
+    updateEndpointRows(nextRows);
+  };
+
+  const firstEnabledEndpointRow = (): EndpointRow | undefined =>
+    endpointRows.find((row) => row.enabled !== false && isCompleteEndpointRow(row));
+
+  // Full config from the form: endpoints array plus legacy mirror fields.
+  const buildFormConfig = (models: ChannelModelMapping[]): ChannelConfig =>
+    normalizeChannelFormConfig({
+      ...formData,
+      api_key: undefined,
+      endpoints: endpointRowsToEntries(endpointRows),
+      models,
+    });
+
+  // Probe config pinned to one row (fetch-models / detect / per-endpoint test).
+  const buildProbeConfig = (row: EndpointRow, models: ChannelModelMapping[]): ChannelConfig => ({
+    ...buildFormConfig(models),
+    endpoint: row.endpoint.trim(),
+    api_keys: [row.api_key.trim()],
+    endpoints: endpointRowsToEntries([row]),
+  });
+
+  const handleTestEndpoint = async (row: EndpointRow) => {
+    if (!isCompleteEndpointRow(row)) {
+      addToast("Add this endpoint's URL and API key before testing it", "error");
+      return;
+    }
+    setTestingEndpointId(row.id);
+    try {
+      const modelResult = resolveCurrentModels();
+      const config = buildProbeConfig(row, modelResult.error ? formData.models || [] : modelResult.models);
+      const response: any = await apiClient.detectChannelApi({
+        type: config.type,
+        endpoint: config.endpoint,
+        api_keys: config.api_keys,
+        models: config.models,
+      });
+      const result = response?.data;
+      const ok = result?.chat?.supported === true || result?.responses?.supported === true;
+      const known = result?.chat?.supported !== undefined || result?.responses?.supported !== undefined;
+      const label = row.label.trim() || row.endpoint.trim();
+      const message = ok
+        ? `${label} answered (chat ${result?.chat?.status ?? "?"}, responses ${result?.responses?.status ?? "?"})`
+        : known
+          ? `${label} did not answer the probe (chat ${result?.chat?.status ?? "?"}, responses ${result?.responses?.status ?? "?"})`
+          : `${label} probe was inconclusive`;
+      setEndpointTestResults((prev) => ({ ...prev, [row.id]: message }));
+      addToast(message, ok ? "success" : "error");
+      if (editingKey) queryClient.invalidateQueries({ queryKey: ["endpoint-health", editingKey] });
+    } catch (error) {
+      const message = `Endpoint test failed: ${error instanceof Error ? error.message : "unknown error"}`;
+      setEndpointTestResults((prev) => ({ ...prev, [row.id]: message }));
+      addToast(message, "error");
+    } finally {
+      setTestingEndpointId(null);
+    }
+  };
+
+  const handleResetEndpointHealth = async (row: EndpointRow) => {
+    if (!editingKey) return;
+    setResettingEndpointId(row.id);
+    try {
+      await apiClient.resetEndpointHealth(editingKey, row.id);
+      addToast(`Cooldown reset for ${row.label.trim() || row.endpoint.trim() || "endpoint"}`, "success");
+      await endpointHealthQuery.refetch();
+    } catch (error) {
+      addToast(`Reset failed: ${error instanceof Error ? error.message : "unknown error"}`, "error");
+    } finally {
+      setResettingEndpointId(null);
+    }
+  };
+
   const applyPreset = (preset: ProviderPreset) => {
     setSelectedPresetId(preset.id);
-    setFormData((prev) => ({ ...prev, type: preset.type, endpoint: preset.endpoint, name: prev.name || preset.name }));
+    setFormData((prev) => ({ ...prev, type: preset.type, name: prev.name || preset.name }));
+    // Preset fills the first endpoint row's URL, keeping its key/label.
+    updateEndpointRows(
+      endpointRows.length > 0
+        ? endpointRows.map((row, i) => (i === 0 ? { ...row, endpoint: preset.endpoint } : row))
+        : [createEmptyEndpointRow(preset.endpoint)],
+    );
     if (!channelKey && preset.key) setChannelKey(preset.key);
     addToast(`${preset.label} preset applied — add your API key, then fetch models`, "success");
   };
@@ -902,26 +1164,29 @@ export function Channels({ createMode = false, editRoute = false }: { createMode
   });
 
   const handleAutoCheck = () => {
-    const apiKeys = parseApiKeys(apiKeysInput);
-    if (!formData.endpoint || apiKeys.length === 0) {
-      addToast(t("channels.fillTypeEndpointKey"), "error");
+    const firstEnabled = firstEnabledEndpointRow();
+    if (!firstEnabled) {
+      addToast("Add an enabled endpoint with a URL and API key first", "error");
       return;
     }
     const modelResult = resolveCurrentModels();
-    const config = normalizeChannelFormConfig({
-      ...formData,
-      api_keys: apiKeys,
-      models: modelResult.error ? formData.models : modelResult.models,
-    });
+    const config = buildProbeConfig(
+      firstEnabled,
+      modelResult.error ? formData.models || [] : modelResult.models,
+    );
     setDetectResult(null);
     detectMutation.mutate(config);
   };
 
   const resetForm = useCallback(() => {
-    setFormData(createDefaultChannelFormData());
+    const defaultConfig = createDefaultChannelFormData();
+    const defaultRows = [createEmptyEndpointRow("", "ep-1")];
+    setFormData(defaultConfig);
     setChannelKey("");
     setJsonValue("");
-    setApiKeysInput("");
+    setEndpointRows(defaultRows);
+    setVisibleKeyIds(new Set());
+    setEndpointTestResults({});
     setModelRows([createEmptyModelRow()]);
     setModelJsonValue("[]");
     setModelEditorMode("visual");
@@ -935,7 +1200,7 @@ export function Channels({ createMode = false, editRoute = false }: { createMode
     setDefaultParamsJsonError(null);
     setEditingKey(null);
     setSelectedPresetId(null);
-    setSavedSnapshot(JSON.stringify({ c: createDefaultChannelFormData(), k: "", a: "", m: [createEmptyModelRow()] }));
+    setSavedSnapshot(JSON.stringify({ c: defaultConfig, k: "", e: defaultRows, m: [createEmptyModelRow()], j: "" }));
     setEditMode("form");
     setDetectResult(null);
   }, []);
@@ -970,7 +1235,7 @@ export function Channels({ createMode = false, editRoute = false }: { createMode
     setView("list");
   }, [addToast, createMode, data, isLoading, isRouteEdit, navigate, openChannelForEdit, resetForm, routeKey, t]);
 
-  const formSnapshot = JSON.stringify({ c: formData, k: channelKey, a: apiKeysInput, m: modelRows, j: editMode === "json" ? jsonValue : "" });
+  const formSnapshot = JSON.stringify({ c: formData, k: channelKey, e: endpointRows, m: modelRows, j: editMode === "json" ? jsonValue : "" });
   const isDirty = view === "form" && savedSnapshot !== "" && formSnapshot !== savedSnapshot && !(editMode === "form" && formSnapshot.replace(/"j":""/, "") === savedSnapshot.replace(/"j":""/, ""));
   useEffect(() => {
     if (!isDirty) return;
@@ -1005,19 +1270,12 @@ export function Channels({ createMode = false, editRoute = false }: { createMode
   };
 
   const handleFetchModels = () => {
-    const apiKeys = parseApiKeys(apiKeysInput);
-
-    if (!formData.type || !formData.endpoint || apiKeys.length === 0) {
-      addToast(t("channels.fillTypeEndpointKey"), "error");
+    const firstEnabled = firstEnabledEndpointRow();
+    if (!formData.type || !firstEnabled) {
+      addToast("Add an enabled endpoint with a URL and API key first", "error");
       return;
     }
-
-    const config = normalizeChannelFormConfig({
-      ...formData,
-      api_keys: apiKeys,
-    });
-
-    fetchModelsMutation.mutate(config);
+    fetchModelsMutation.mutate(buildProbeConfig(firstEnabled, formData.models || []));
   };
 
   const filteredFetchedModelCandidates = useMemo(() => {
@@ -1071,27 +1329,24 @@ export function Channels({ createMode = false, editRoute = false }: { createMode
       return;
     }
 
-    const apiKeys = parseApiKeys(apiKeysInput);
-    const modelResult = resolveCurrentModels();
-
-    if (modelResult.error) {
-      addToast(modelResult.error, "error");
-      return;
-    }
-
-    if (!formData.name || !formData.endpoint || apiKeys.length === 0) {
-      addToast(t("channels.fillRequired"), "error");
-      return;
-    }
-
     let config: ChannelConfig;
     if (editMode === "form") {
-      config = normalizeChannelFormConfig({
-        ...formData,
-        api_key: undefined,
-        api_keys: apiKeys,
-        models: modelResult.models,
-      });
+      const modelResult = resolveCurrentModels();
+      if (modelResult.error) {
+        addToast(modelResult.error, "error");
+        return;
+      }
+      if (!formData.name) {
+        addToast(t("channels.fillRequired"), "error");
+        return;
+      }
+      const endpointError = validateEndpointRows(endpointRows);
+      if (endpointError) {
+        addToast(endpointError, "error");
+        return;
+      }
+      // endpoints[] plus legacy endpoint/api_keys mirror (see buildFormConfig).
+      config = buildFormConfig(modelResult.models);
     } else {
       try {
         config = normalizeChannelFormConfig(JSON.parse(jsonValue));
@@ -1100,6 +1355,15 @@ export function Channels({ createMode = false, editRoute = false }: { createMode
         return;
       }
 
+      if (!config.name) {
+        addToast(t("channels.fillRequired"), "error");
+        return;
+      }
+      const endpointError = validateEndpointRows(buildEndpointRows(config));
+      if (endpointError) {
+        addToast(endpointError, "error");
+        return;
+      }
       const validationError = validateModels(config.models || []);
       if (validationError) {
         addToast(validationError, "error");
@@ -1118,13 +1382,18 @@ export function Channels({ createMode = false, editRoute = false }: { createMode
         return;
       }
 
-      const config = normalizeChannelFormConfig({
-        ...formData,
-        api_key: undefined,
-        api_keys: parseApiKeys(apiKeysInput),
-        models: modelResult.models,
-      });
-      setJsonValue(JSON.stringify(config, null, 2));
+      // JSON shows the endpoints array (plus legacy mirror fields).
+      const nextJsonValue = JSON.stringify(buildFormConfig(modelResult.models), null, 2);
+      if (!isDirty) {
+        setSavedSnapshot((prev) => {
+          try {
+            return JSON.stringify({ ...JSON.parse(prev), j: nextJsonValue });
+          } catch {
+            return prev;
+          }
+        });
+      }
+      setJsonValue(nextJsonValue);
       setEditMode("json");
       return;
     }
@@ -1137,7 +1406,8 @@ export function Channels({ createMode = false, editRoute = false }: { createMode
         return;
       }
 
-      loadFormConfig(config);
+      // Sentinel key keeps edited JSON dirty even before a channel key exists.
+      loadFormConfig(config, isDirty ? "\u0000unsaved" : channelKey);
       setEditMode("form");
     } catch {
       addToast(t("common.jsonFormatError"), "error");
@@ -1304,8 +1574,50 @@ export function Channels({ createMode = false, editRoute = false }: { createMode
     if (groupDiff !== 0) return groupDiff;
     return (configB.weight ?? 0) - (configA.weight ?? 0);
   });
-  const endpointPreview = getChannelEndpointPreview(formData.type, formData.endpoint);
+  const firstEnabledRow = firstEnabledEndpointRow() || endpointRows.find((row) => row.endpoint.trim());
+  const endpointPreview = getChannelEndpointPreview(formData.type, firstEnabledRow?.endpoint || "");
+  const endpointValidationError = validateEndpointRows(endpointRows);
   const endpointPlaceholder = getChannelEndpointPlaceholder(formData.type);
+  const formatCooldownUntil = (value: string | null): string => {
+    if (!value) return "";
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return value;
+    const time = date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    return date.toDateString() === new Date().toDateString()
+      ? time
+      : `${date.toLocaleDateString([], { month: "short", day: "numeric" })} ${time}`;
+  };
+
+  const renderEndpointHealthBadge = (row: EndpointRow) => {
+    if (!editingKey) {
+      return <span className="inline-flex whitespace-nowrap rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground">Not saved yet</span>;
+    }
+    const health = endpointHealthById.get(row.id);
+    const status = health?.status || "unknown";
+    const label = status === "healthy" ? "Healthy"
+      : status === "cooling" ? `Cooling${health?.cooldown_until ? ` · until ${formatCooldownUntil(health.cooldown_until)}` : ""}`
+      : status === "auth_failed" ? "Auth failed"
+      : "Unknown";
+    const titleParts = [
+      health?.last_status != null ? `Last status: ${health.last_status}` : null,
+      health?.last_error ? `Last error: ${health.last_error}` : null,
+      health?.cooldown_until ? `Cooldown until: ${formatCooldownUntil(health.cooldown_until)}` : null,
+      health?.updated_at ? `Updated: ${formatCooldownUntil(health.updated_at)}` : null,
+    ].filter(Boolean);
+    return (
+      <span
+        title={titleParts.join("\n") || undefined}
+        className={cn("inline-flex whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-medium",
+          status === "healthy" ? "bg-success-tint text-success"
+          : status === "cooling" ? "bg-warning-tint text-warning"
+          : status === "auth_failed" ? "bg-error-tint text-destructive"
+          : "bg-muted text-muted-foreground")}
+      >
+        {label}
+      </span>
+    );
+  };
+
   const renderModelSummaryBadge = (modelSummary: string, modelTooltipText: string, className: string) => {
     const badge = (
       <span
@@ -1423,6 +1735,7 @@ export function Channels({ createMode = false, editRoute = false }: { createMode
                   : healthByKey[channel.key] === "fail" ? "Health check failed"
                   : isEnabled ? "Enabled · not tested" : "Disabled";
                 const modelChips = models.filter((model) => model.enabled !== false).slice(0, 3);
+                const endpointCount = config.endpoints?.length || 0;
 
                 return (
                   <>
@@ -1487,10 +1800,15 @@ export function Channels({ createMode = false, editRoute = false }: { createMode
                           )}
                         </div>
                       </div>
-                      <div className="flex items-center gap-3 text-sm">
+                      <div className="flex flex-wrap items-center gap-2 text-sm">
                         <span className="px-2 py-0.5 rounded bg-muted text-muted-foreground text-xs">
                           {getTypeLabel(config.type)}
                         </span>
+                        {endpointCount > 1 && (
+                          <span className="px-2 py-0.5 rounded bg-muted text-muted-foreground text-xs" title="Failover endpoints, tried in order">
+                            {endpointCount} endpoints
+                          </span>
+                        )}
                         {renderModelSummaryBadge(
                           modelSummary,
                           modelTooltipText,
@@ -1563,13 +1881,18 @@ export function Channels({ createMode = false, editRoute = false }: { createMode
                           </div>
                         )}
                       </div>
-                      <div className="flex items-center">
+                      <div className="flex items-center gap-1">
                         <span className="px-2 py-1 rounded-md bg-muted text-muted-foreground text-xs font-medium whitespace-nowrap">
                           {getTypeLabel(config.type)}
                         </span>
+                        {endpointCount > 1 && (
+                          <span className="px-2 py-1 rounded-md bg-muted text-muted-foreground text-xs font-medium whitespace-nowrap" title="Failover endpoints, tried in order">
+                            {endpointCount} endpoints
+                          </span>
+                        )}
                       </div>
                       <div className="w-40 text-sm text-muted-foreground truncate font-mono" title={config.endpoint}>
-                        {config.endpoint.replace(/^https?:\/\//, "").split("/")[0]}
+                        {(config.endpoint || "").replace(/^https?:\/\//, "").split("/")[0]}
                       </div>
                       <div className="text-xs text-center flex-shrink-0">
                         {renderModelSummaryBadge(
@@ -1820,43 +2143,181 @@ export function Channels({ createMode = false, editRoute = false }: { createMode
 
               <Card>
                 <CardContent className="p-5">
-                  <div className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between mb-4">
+                  <div className="mb-4 flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
                     <div>
                       <h3 className="font-medium flex items-center gap-2">
                         <Globe className="h-4 w-4 text-muted-foreground" />
-                        {t("channels.connectionConfig")}
+                        Endpoints &amp; keys <span className="text-destructive">*</span>
                       </h3>
+                      <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
+                        Tried in order, top first. On a 429, 401 or 403 the gateway switches to the
+                        next enabled endpoint and puts the failed one on cooldown — its status and
+                        cooldown-until time show here. Add a row per key or backup host.
+                      </p>
                     </div>
+                    <Button type="button" variant="outline" size="sm" onClick={addEndpointRow} className="shrink-0">
+                      <Plus className="h-4 w-4" />
+                      Add endpoint
+                    </Button>
                   </div>
                   <div className="space-y-4">
                     <div className="space-y-2">
-                      <Label className="text-sm flex items-center gap-2">
-                        {t("channels.apiEndpoint")} <span className="text-destructive">*</span>
-                      </Label>
-                      <Input
-                        value={formData.endpoint}
-                        onChange={(e) => setFormData({ ...formData, endpoint: e.target.value })}
-                        placeholder={endpointPlaceholder}
-                      />
-                      <p className="text-xs text-muted-foreground">
-                        {t("channels.apiEndpointPreview", { preview: endpointPreview || formData.type })}
-                      </p>
-                    </div>
-                    <div className="space-y-2">
-                      <Label className="text-sm">
-                        {t("channels.apiKeys")} <span className="text-destructive">*</span>
-                      </Label>
-                      <Textarea
-                        value={apiKeysInput}
-                        onChange={(e) => {
-                          setApiKeysInput(e.target.value);
-                          setFormData({ ...formData, api_keys: parseApiKeys(e.target.value) });
-                        }}
-                        placeholder={"sk-xxx\nsk-yyy"}
-                        rows={5}
-                        className="font-mono text-sm"
-                      />
-                      <p className="text-xs text-muted-foreground">{t("channels.apiKeysHint")}</p>
+                      <div className="hidden px-3 text-xs font-medium text-muted-foreground lg:grid lg:grid-cols-[96px_minmax(0,1.15fr)_minmax(0,1fr)_44px_minmax(76px,auto)_auto] lg:gap-2">
+                        <div>Label</div>
+                        <div>Endpoint URL</div>
+                        <div>API key</div>
+                        <div className="text-center">On</div>
+                        <div>Status</div>
+                        <div className="text-right">Actions</div>
+                      </div>
+                      {endpointRows.map((row, index) => {
+                        const health = editingKey ? endpointHealthById.get(row.id) : undefined;
+                        const canReset = Boolean(editingKey) && (health?.status === "cooling" || health?.status === "auth_failed");
+                        const keyVisible = visibleKeyIds.has(row.id);
+                        const rowName = row.label.trim() || `Endpoint ${index + 1}`;
+                        return (
+                          <div key={row.id} className={cn("rounded-lg border p-3", row.enabled === false && "opacity-70")}>
+                            <div className="grid grid-cols-1 gap-3 lg:grid-cols-[96px_minmax(0,1.15fr)_minmax(0,1fr)_44px_minmax(76px,auto)_auto] lg:items-center lg:gap-2">
+                              <div className="space-y-1.5 lg:space-y-0">
+                                <Label className="text-xs text-muted-foreground lg:sr-only">Label</Label>
+                                <Input
+                                  value={row.label}
+                                  onChange={(e) => updateEndpointRow(index, { label: e.target.value })}
+                                  placeholder={`Endpoint ${index + 1}`}
+                                  aria-label={`${rowName} label`}
+                                  className="text-sm"
+                                />
+                              </div>
+                              <div className="space-y-1.5 lg:space-y-0">
+                                <Label className="text-xs text-muted-foreground lg:sr-only">Endpoint URL</Label>
+                                <Input
+                                  value={row.endpoint}
+                                  onChange={(e) => updateEndpointRow(index, { endpoint: e.target.value })}
+                                  placeholder={endpointPlaceholder}
+                                  aria-label={`${rowName} endpoint URL`}
+                                  className="font-mono text-sm"
+                                />
+                              </div>
+                              <div className="space-y-1.5 lg:space-y-0">
+                                <Label className="text-xs text-muted-foreground lg:sr-only">API key</Label>
+                                <div className="relative">
+                                  <Input
+                                    type={keyVisible ? "text" : "password"}
+                                    value={row.api_key}
+                                    onChange={(e) => updateEndpointRow(index, { api_key: e.target.value })}
+                                    placeholder="sk-xxx"
+                                    aria-label={`${rowName} API key`}
+                                    autoComplete="off"
+                                    className="pr-10 font-mono text-sm"
+                                  />
+                                  <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="icon"
+                                    className="absolute right-0.5 top-1/2 h-8 w-8 -translate-y-1/2 text-muted-foreground"
+                                    title={keyVisible ? "Hide API key" : "Show API key"}
+                                    aria-label={`${keyVisible ? "Hide" : "Show"} ${rowName} API key`}
+                                    onClick={() => setVisibleKeyIds((prev) => {
+                                      const next = new Set(prev);
+                                      if (next.has(row.id)) next.delete(row.id); else next.add(row.id);
+                                      return next;
+                                    })}
+                                  >
+                                    {keyVisible ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                                  </Button>
+                                </div>
+                              </div>
+                              <div className="flex items-center gap-2 lg:justify-center">
+                                <span className="text-xs text-muted-foreground lg:sr-only">Enabled</span>
+                                <Switch
+                                  checked={row.enabled !== false}
+                                  onCheckedChange={(checked) => updateEndpointRow(index, { enabled: checked })}
+                                  aria-label={`${rowName} enabled`}
+                                />
+                              </div>
+                              <div className="flex items-center gap-2">
+                                <span className="text-xs text-muted-foreground lg:sr-only">Status</span>
+                                {renderEndpointHealthBadge(row)}
+                              </div>
+                              <div className="flex items-center gap-0.5 lg:justify-end">
+                                <Button
+                                  type="button" variant="ghost" size="icon" className="h-8 w-8"
+                                  title="Test this endpoint" aria-label={`Test ${rowName}`}
+                                  disabled={testingEndpointId === row.id}
+                                  onClick={() => handleTestEndpoint(row)}
+                                >
+                                  <Activity className={cn("h-4 w-4", testingEndpointId === row.id && "animate-pulse text-primary")} />
+                                </Button>
+                                {canReset && (
+                                  <Button
+                                    type="button" variant="ghost" size="icon" className="h-8 w-8"
+                                    title="Reset cooldown" aria-label={`Reset cooldown for ${rowName}`}
+                                    disabled={resettingEndpointId === row.id}
+                                    onClick={() => handleResetEndpointHealth(row)}
+                                  >
+                                    <RotateCcw className={cn("h-4 w-4", resettingEndpointId === row.id && "animate-spin")} />
+                                  </Button>
+                                )}
+                                <Button
+                                  type="button" variant="ghost" size="icon" className="h-8 w-8"
+                                  title="Move up (tried earlier)" aria-label={`Move ${rowName} up`}
+                                  disabled={index === 0}
+                                  onClick={() => moveEndpointRow(index, -1)}
+                                >
+                                  <ChevronUp className="h-4 w-4" />
+                                </Button>
+                                <Button
+                                  type="button" variant="ghost" size="icon" className="h-8 w-8"
+                                  title="Move down (tried later)" aria-label={`Move ${rowName} down`}
+                                  disabled={index === endpointRows.length - 1}
+                                  onClick={() => moveEndpointRow(index, 1)}
+                                >
+                                  <ChevronDown className="h-4 w-4" />
+                                </Button>
+                                <Button
+                                  type="button" variant="ghost" size="icon"
+                                  className="h-8 w-8 text-destructive hover:bg-error-tint hover:text-destructive"
+                                  title="Remove endpoint" aria-label={`Remove ${rowName}`}
+                                  onClick={() => removeEndpointRow(index)}
+                                >
+                                  <Trash2 className="h-4 w-4" />
+                                </Button>
+                              </div>
+                            </div>
+                            {(health?.last_error || endpointTestResults[row.id]) && (
+                              <div className="mt-2 space-y-0.5 text-xs text-muted-foreground">
+                                {health?.last_error && (
+                                  <p className="break-all" title={health.last_error}>
+                                    Last error{health.last_status != null ? ` (${health.last_status})` : ""}: {health.last_error}
+                                  </p>
+                                )}
+                                {endpointTestResults[row.id] && <p role="status">{endpointTestResults[row.id]}</p>}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                        <p className="text-xs text-muted-foreground">
+                          {t("channels.apiEndpointPreview", { preview: endpointPreview || formData.type })}
+                          {firstEnabledRow ? " (first enabled endpoint)" : ""}
+                        </p>
+                        <Button type="button" variant="outline" size="sm" onClick={addEndpointRow}>
+                          <Plus className="h-4 w-4" />
+                          Add endpoint
+                        </Button>
+                      </div>
+                      {endpointValidationError && (
+                        <p
+                          role={endpointRows.some((row) => !isEmptyEndpointRow(row)) ? "alert" : undefined}
+                          className={cn("rounded-lg px-3 py-2 text-sm",
+                            endpointRows.some((row) => !isEmptyEndpointRow(row))
+                              ? "bg-warning-tint text-warning"
+                              : "bg-muted text-muted-foreground")}
+                        >
+                          {endpointValidationError}
+                        </p>
+                      )}
                     </div>
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                       <label className="flex items-start gap-3 p-4 rounded-lg border bg-muted/30 cursor-pointer">
@@ -2024,7 +2485,7 @@ export function Channels({ createMode = false, editRoute = false }: { createMode
                   onChange={(e) => setJsonValue(e.target.value)}
                   rows={18}
                   className="font-mono text-sm"
-                  placeholder='{"name":"Azure OpenAI","type":"azure-openai","endpoint":"https://example.openai.azure.com/","enabled":true,"weight":0,"api_keys":["sk-1","sk-2"],"auto_retry":true,"auto_rotate":true,"models":[{"id":"your-upstream-model","name":"your-model","enabled":true,"default_params":{"temperature":0.7}}]}'
+                  placeholder='{"name":"Azure OpenAI","type":"azure-openai","endpoint":"https://example.openai.azure.com/","endpoints":[{"id":"ep-1","label":"Primary","endpoint":"https://example.openai.azure.com/","api_key":"sk-1","enabled":true},{"id":"ep-2","label":"Backup","endpoint":"https://backup.example.com/","api_key":"sk-2","enabled":true}],"enabled":true,"weight":0,"api_keys":["sk-1","sk-2"],"auto_retry":true,"auto_rotate":true,"models":[{"id":"your-upstream-model","name":"your-model","enabled":true,"default_params":{"temperature":0.7}}]}'
                 />
               </CardContent>
             </Card>

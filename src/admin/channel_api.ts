@@ -12,6 +12,13 @@ import {
 import { buildAzureTargetUrlFromPath } from "../providers/shared/azure-target-url";
 import { buildPrefixedTargetUrl } from "../providers/shared/prefixed-target-url";
 import {
+    listEndpointHealth,
+    resetEndpointHealth,
+} from "../endpoint-health";
+import {
+    enabledEndpoints,
+} from "../channel-config";
+import {
     deleteChannelRow,
     getChannelRows,
     listChannelRows,
@@ -23,6 +30,14 @@ const ChannelModelSchema = z.object({
     name: z.string().describe('External model name exposed by this proxy'),
     enabled: z.boolean().optional().describe('Whether this model is available for routing'),
     default_params: z.record(z.string(), z.unknown()).optional().describe('Default request parameters applied when callers do not provide them'),
+});
+
+const ChannelEndpointSchema = z.object({
+    id: z.string().describe('Stable endpoint id'),
+    label: z.string().optional().describe('Display label'),
+    endpoint: z.string().describe('Base URL for this upstream'),
+    api_key: z.string().describe('API key paired with this endpoint'),
+    enabled: z.boolean().optional().describe('Whether this endpoint participates in failover'),
 });
 
 const parseFetchedModels = (payload: any): ChannelModelMapping[] => {
@@ -119,18 +134,19 @@ const fetchModelsFromChannel = async (
 ): Promise<ChannelModelMapping[]> => {
     const normalizedConfig = normalizeChannelConfig(config);
 
-    if (!normalizedConfig.endpoint || !normalizedConfig.type) {
-        throw new Error("Channel endpoint and type are required");
+    if (!normalizedConfig.type) {
+        throw new Error("Channel type is required");
     }
-
-    if (normalizedConfig.api_keys.length === 0) {
-        throw new Error("At least one API key is required");
+    const endpoints = enabledEndpoints(normalizedConfig);
+    if (endpoints.length === 0) {
+        throw new Error("At least one enabled endpoint with an API key is required");
     }
 
     let lastError = "Failed to fetch models from upstream";
 
-    for (const apiKey of normalizedConfig.api_keys) {
-        const response = await fetch(buildModelsFetchRequest(normalizedConfig, apiKey));
+    for (const entry of endpoints) {
+        const response = await fetch(buildModelsFetchRequest(
+            { ...normalizedConfig, endpoint: entry.endpoint }, entry.api_key));
 
         if (!response.ok) {
             const errorText = await response.text();
@@ -243,7 +259,8 @@ export const detectChannelApi = async (
         status: 0,
         detail: "no model configured to probe with",
     };
-    if (!modelId || config.api_keys.length === 0 || !config.endpoint) {
+    const firstEndpoint = enabledEndpoints(config)[0];
+    if (!modelId || !firstEndpoint) {
         return {
             chat: inconclusive,
             responses: inconclusive,
@@ -253,10 +270,10 @@ export const detectChannelApi = async (
             model_probed: modelId,
         };
     }
-    const apiKey = config.api_keys[0];
+    const probeConfig = { ...config, endpoint: firstEndpoint.endpoint };
     const [chat, responses] = await Promise.all([
-        probeUpstreamApi(config, apiKey, "chat", modelId),
-        probeUpstreamApi(config, apiKey, "responses", modelId),
+        probeUpstreamApi(probeConfig, firstEndpoint.api_key, "chat", modelId),
+        probeUpstreamApi(probeConfig, firstEndpoint.api_key, "responses", modelId),
     ]);
 
     let recommended: string | null = null;
@@ -300,6 +317,7 @@ export class ChannelDetectEndpoint extends OpenAPIRoute {
                             endpoint: z.string().optional(),
                             api_key: z.string().optional(),
                             api_keys: z.array(z.string()).optional(),
+                            endpoints: z.array(ChannelEndpointSchema).optional(),
                             models: z.array(ChannelModelSchema).optional(),
                         }),
                     },
@@ -403,7 +421,8 @@ export class ChannelUpsertEndpoint extends OpenAPIRoute {
                             weight: z.number().int().min(0).max(5).optional().describe('Priority tier P0-P5'),
                             traffic_weight: z.number().min(1).max(1000).optional().describe('Weighted share within priority tier'),
                             api_key: z.string().optional().describe('Deprecated single API key'),
-                            api_keys: z.array(z.string()).optional().describe('API keys, one request will pick one randomly'),
+                            api_keys: z.array(z.string()).optional().describe('Legacy API keys for the single endpoint'),
+                            endpoints: z.array(ChannelEndpointSchema).optional().describe('Ordered endpoints with paired keys; failover on 429/401/403'),
                             auto_retry: z.boolean().optional().describe('Automatically retry the channel up to 3 times on retryable failures'),
                             auto_rotate: z.boolean().optional().describe('When retrying, randomly rotate to other API keys in the same channel'),
                             models: z.array(ChannelModelSchema).optional().describe('External model name to upstream model ID mappings'),
@@ -438,12 +457,11 @@ export class ChannelUpsertEndpoint extends OpenAPIRoute {
         const rawConfig = await c.req.json<ChannelConfig & { auto_detect?: boolean }>();
         const config = sanitizeChannelConfig(rawConfig);
 
-        if (!config.name || !config.endpoint) {
-            return c.text('Channel name and endpoint are required', 400);
+        if (!config.name) {
+            return c.text('Channel name is required', 400);
         }
-
-        if (!config.api_keys || config.api_keys.length === 0) {
-            return c.text('At least one API key is required', 400);
+        if (enabledEndpoints(config).length === 0) {
+            return c.text('At least one enabled endpoint with an API key is required', 400);
         }
 
         // Auto-detect: for OpenAI-family channels, probe the upstream and
@@ -517,6 +535,7 @@ export class ChannelFetchModelsEndpoint extends OpenAPIRoute {
                             traffic_weight: z.number().min(1).max(1000).optional(),
                             api_key: z.string().optional(),
                             api_keys: z.array(z.string()).optional(),
+                            endpoints: z.array(ChannelEndpointSchema).optional(),
                             auto_retry: z.boolean().optional(),
                             auto_rotate: z.boolean().optional(),
                             models: z.array(ChannelModelSchema).optional(),
@@ -582,5 +601,46 @@ export class ChannelDeleteEndpoint extends OpenAPIRoute {
             success: true,
             data: true
         } as CommonResponse;
+    }
+}
+
+export class ChannelEndpointHealthEndpoint extends OpenAPIRoute {
+    schema = {
+        tags: ['Admin API'],
+        summary: 'Per-endpoint health/cooldown state for a channel',
+        request: { params: z.object({ key: z.string() }) },
+        responses: { ...CommonSuccessfulResponse(z.array(z.object({
+            endpoint_id: z.string(),
+            status: z.enum(["healthy", "cooling", "auth_failed", "unknown"]),
+            last_status: z.number().nullable(),
+            last_error: z.string().nullable(),
+            cooldown_until: z.string().nullable(),
+            updated_at: z.string().nullable(),
+        }))), ...CommonErrorResponse },
+    };
+    async handle(c: Context<HonoCustomType>) {
+        const { key } = c.req.param();
+        const [row] = await getChannelRows(c, [key]);
+        if (!row) return c.text('Channel not found', 404);
+        let ids: string[] = [];
+        try {
+            const config = normalizeChannelConfig(JSON.parse(row.value) as ChannelConfig);
+            ids = config.endpoints.map((entry) => entry.id);
+        } catch { ids = []; }
+        return { success: true, data: await listEndpointHealth(c, key, ids) } as CommonResponse;
+    }
+}
+
+export class ChannelEndpointHealthResetEndpoint extends OpenAPIRoute {
+    schema = {
+        tags: ['Admin API'],
+        summary: 'Clear cooldown for one channel endpoint',
+        request: { params: z.object({ key: z.string(), endpointId: z.string() }) },
+        responses: { ...CommonSuccessfulResponse(z.boolean()), ...CommonErrorResponse },
+    };
+    async handle(c: Context<HonoCustomType>) {
+        const { key, endpointId } = c.req.param();
+        await resetEndpointHealth(c, key, endpointId);
+        return { success: true, data: true } as CommonResponse;
     }
 }

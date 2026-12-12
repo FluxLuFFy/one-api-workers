@@ -11,10 +11,30 @@ export interface ChannelModelMapping {
   default_params?: Record<string, unknown>
 }
 
+export interface ChannelEndpoint {
+  id: string
+  label?: string
+  endpoint: string
+  api_key: string
+  enabled?: boolean
+}
+
+export type EndpointHealthStatus = 'healthy' | 'cooling' | 'auth_failed' | 'unknown'
+
+export interface EndpointHealth {
+  endpoint_id: string
+  status: EndpointHealthStatus
+  last_status: number | null
+  last_error: string | null
+  cooldown_until: string | null
+  updated_at: string | null
+}
+
 export interface ChannelConfig {
   name: string
   type: 'openai' | 'gemini' | 'azure-openai' | 'openai-audio' | 'azure-openai-audio' | 'claude' | 'claude-to-openai' | 'openai-responses' | 'azure-openai-responses'
   endpoint: string
+  endpoints?: ChannelEndpoint[]
   enabled?: boolean
   weight?: number
   traffic_weight?: number

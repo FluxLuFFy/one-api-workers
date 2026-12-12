@@ -3,8 +3,15 @@ import { Context } from "hono";
 import {
     MAX_CHANNEL_FALLBACKS,
     MAX_CHANNEL_RETRIES,
+    enabledEndpoints,
     normalizeChannelConfig,
+    orderEndpointsForAttempt,
 } from "../../channel-config";
+import {
+    getEndpointHealth,
+    recordEndpointFailure,
+    recordEndpointSuccess,
+} from "../../endpoint-health";
 import {
     summarizeErrorFromResponse,
     summarizeErrorFromUnknown,
@@ -38,21 +45,6 @@ type ChannelExecutionResult = {
     errorCode: string
     errorSummary?: string
 }
-
-const shuffleKeys = (keys: string[]): string[] => {
-    const clonedKeys = [...keys];
-
-    for (let index = clonedKeys.length - 1; index > 0; index -= 1) {
-        const randomIndex = Math.floor(Math.random() * (index + 1));
-        [clonedKeys[index], clonedKeys[randomIndex]] = [clonedKeys[randomIndex], clonedKeys[index]];
-    }
-
-    return clonedKeys;
-};
-
-const pickRandomItem = <T>(items: T[]): T => {
-    return items[Math.floor(Math.random() * items.length)];
-};
 
 const cloneRequestBody = <T>(requestBody: T): T => {
     if (requestBody == null) {
@@ -105,35 +97,6 @@ const discardResponse = async (response: Response): Promise<void> => {
     }
 };
 
-const pickInitialKey = (config: ChannelConfig): string | null => {
-    const normalizedConfig = normalizeChannelConfig(config);
-    const shuffledKeys = shuffleKeys(normalizedConfig.api_keys);
-    return shuffledKeys[0] || null;
-};
-
-const pickRetryKey = (
-    config: ChannelConfig,
-    currentKey: string,
-    usedKeys: Set<string>
-): string => {
-    const normalizedConfig = normalizeChannelConfig(config);
-
-    if (!normalizedConfig.auto_rotate) {
-        return currentKey;
-    }
-
-    const unusedOtherKeys = normalizedConfig.api_keys.filter((key) => {
-        return key !== currentKey && !usedKeys.has(key);
-    });
-    const otherKeys = normalizedConfig.api_keys.filter((key) => key !== currentKey);
-    const nextPool = unusedOtherKeys.length > 0
-        ? unusedOtherKeys
-        : (otherKeys.length > 0 ? otherKeys : [currentKey]);
-    const nextKey = pickRandomItem(nextPool);
-    usedKeys.add(nextKey);
-    return nextKey;
-};
-
 const pickNextFallbackChannel = (
     channels: ResolvedChannelCandidate[],
     attemptedChannelKeys: Set<string>
@@ -149,6 +112,12 @@ const pickNextFallbackChannel = (
     return pickHighestPriorityChannel(remainingChannels);
 };
 
+// Multi-endpoint failover: try the channel's endpoints in configured order
+// (healthy first, cooling last by earliest expiry). On 429/401/403 — and
+// other retryable/fallback statuses or network errors — the endpoint is
+// marked cooling-down and the next endpoint is tried immediately, then the
+// next channel. Failover happens only before a successful response is
+// returned, so a stream is never duplicated mid-flight.
 const executeChannelWithRetries = async (
     c: Context<HonoCustomType>,
     channel: ResolvedChannelCandidate,
@@ -158,33 +127,41 @@ const executeChannelWithRetries = async (
     provider: ProviderFetch,
 ): Promise<ChannelExecutionResult> => {
     const normalizedConfig = normalizeChannelConfig(channel.config);
-    const initialKey = pickInitialKey(normalizedConfig);
+    const endpoints = enabledEndpoints(normalizedConfig);
 
-    if (!initialKey) {
-        const errorSummary = "Channel API keys not configured";
+    if (endpoints.length === 0) {
+        const errorSummary = "Channel endpoints/API keys not configured";
         trackingState.upstreamStatus = 0;
         trackingState.errorSummary = errorSummary;
-
         return {
-            response: c.text(errorSummary, 500),
+            response: c.json({ error: { message: errorSummary, type: "server_error", code: "channel_keys_missing" } }, 500),
             shouldFallback: true,
             errorCode: "channel_keys_missing",
             errorSummary,
         };
     }
 
-    const maxAttempts = 1 + (normalizedConfig.auto_retry ? MAX_CHANNEL_RETRIES : 0);
-    const usedKeys = new Set<string>([initialKey]);
-    let currentKey = initialKey;
+    const health = await getEndpointHealth(c, channel.key);
+    const ordered = orderEndpointsForAttempt(endpoints, health);
+    // Single endpoint keeps legacy auto-retry; multi-endpoint channels
+    // fail over across endpoints instead of hammering one.
+    const attempts: ChannelEndpoint[] = ordered.length === 1 && normalizedConfig.auto_retry
+        ? Array.from({ length: 1 + MAX_CHANNEL_RETRIES }, () => ordered[0])
+        : ordered;
 
-    for (let attemptIndex = 0; attemptIndex < maxAttempts; attemptIndex += 1) {
+    let lastResult: ChannelExecutionResult | null = null;
+
+    for (let attemptIndex = 0; attemptIndex < attempts.length; attemptIndex += 1) {
+        const entry = attempts[attemptIndex];
+        const hasNextAttempt = attemptIndex < attempts.length - 1;
         try {
             const runtimeConfig: ChannelConfig = {
                 ...normalizedConfig,
-                api_key: currentKey,
-                api_keys: [currentKey],
+                endpoint: entry.endpoint,
+                endpoints: [entry],
+                api_key: entry.api_key,
+                api_keys: [entry.api_key],
             };
-
             const response = await provider(
                 c,
                 runtimeConfig,
@@ -194,99 +171,84 @@ const executeChannelWithRetries = async (
             );
 
             if (response.ok) {
+                try {
+                    c.executionCtx.waitUntil(recordEndpointSuccess(c, channel.key, entry.id));
+                } catch { await recordEndpointSuccess(c, channel.key, entry.id); }
+                return { response, shouldFallback: false, errorCode: "" };
+            }
+
+            const switchable = shouldRetryResponse(response)
+                || FALLBACK_ONLY_STATUS_CODES.has(response.status);
+            const errorSummary = await summarizeErrorFromResponse(response);
+            trackingState.errorSummary = errorSummary;
+            trackingState.upstreamStatus = response.status;
+
+            if (!switchable) {
+                // Request-level error (bad params etc.): another endpoint
+                // would fail the same way; return as-is.
                 return {
                     response,
                     shouldFallback: false,
-                    errorCode: "",
-                };
-            }
-
-            if (!shouldRetryResponse(response)) {
-                const errorSummary = await summarizeErrorFromResponse(response);
-                trackingState.errorSummary = errorSummary;
-
-                return {
-                    response,
-                    shouldFallback: FALLBACK_ONLY_STATUS_CODES.has(response.status),
                     errorCode: `http_${response.status}`,
                     errorSummary,
                 };
             }
 
-            // Auth failure with no other key to rotate to: retrying the
-            // same dead key only amplifies load; fall back immediately.
-            if ((response.status === 401 || response.status === 403)
-                && (!normalizedConfig.auto_rotate || normalizedConfig.api_keys.length <= 1)) {
-                const errorSummary = await summarizeErrorFromResponse(response);
-                trackingState.errorSummary = errorSummary;
-                return {
-                    response,
-                    shouldFallback: true,
-                    errorCode: `http_${response.status}`,
-                    errorSummary,
-                };
-            }
-
-            const hasNextAttempt = attemptIndex < maxAttempts - 1;
+            await recordEndpointFailure(
+                c, channel.key, entry.id, response.status, errorSummary,
+                response.headers.get("retry-after"),
+            );
+            lastResult = {
+                response,
+                shouldFallback: true,
+                errorCode: `http_${response.status}`,
+                errorSummary,
+            };
 
             console.warn(
-                `Retryable upstream failure for channel "${normalizedConfig.name || channel.key}", `
-                + `attempt ${attemptIndex + 1}/${maxAttempts}, `
-                + `status ${response.status}`
+                `Endpoint failover: channel "${normalizedConfig.name || channel.key}" `
+                + `endpoint "${entry.label || entry.id}" status ${response.status}`
+                + (hasNextAttempt ? ", switching to next endpoint" : ", no endpoints left")
             );
-
-            if (!hasNextAttempt) {
-                const errorSummary = await summarizeErrorFromResponse(response);
-                trackingState.errorSummary = errorSummary;
-
-                return {
-                    response,
-                    shouldFallback: true,
-                    errorCode: `http_${response.status}`,
-                    errorSummary,
-                };
-            }
-
-            const waitMs = backoffMs(attemptIndex, response);
+            if (!hasNextAttempt) return lastResult;
             await discardResponse(response);
-            await sleep(waitMs);
-            currentKey = pickRetryKey(normalizedConfig, currentKey, usedKeys);
             trackingState.retryCount += 1;
+            // 429/401/403 switch immediately; 5xx gets a short backoff.
+            if (response.status >= 500) await sleep(backoffMs(attemptIndex, response));
         } catch (error) {
-            const hasNextAttempt = attemptIndex < maxAttempts - 1;
-
-            console.error(
-                `Upstream request error for channel "${normalizedConfig.name || channel.key}", `
-                + `attempt ${attemptIndex + 1}/${maxAttempts}`,
-                error
-            );
-
-            if (!hasNextAttempt) {
-                trackingState.upstreamStatus = 0;
-                trackingState.errorSummary = summarizeErrorFromUnknown(error);
-                const message = error instanceof Error ? error.message : "Unknown upstream error";
-
-                return {
-                    response: c.text(`Upstream request failed: ${message}`, 502),
-                    shouldFallback: true,
-                    errorCode: "upstream_exception",
-                    errorSummary: trackingState.errorSummary,
-                };
-            }
-
+            const errorSummary = summarizeErrorFromUnknown(error);
             trackingState.upstreamStatus = 0;
-            await sleep(backoffMs(attemptIndex));
-            currentKey = pickRetryKey(normalizedConfig, currentKey, usedKeys);
+            trackingState.errorSummary = errorSummary;
+            await recordEndpointFailure(c, channel.key, entry.id, 0, errorSummary);
+            const message = error instanceof Error ? error.message : "Unknown upstream error";
+            lastResult = {
+                response: c.json(
+                    { error: { message: `Upstream request failed: ${message}`, type: "server_error", code: "upstream_exception" } },
+                    502,
+                ),
+                shouldFallback: true,
+                errorCode: "upstream_exception",
+                errorSummary,
+            };
+            console.warn(
+                `Endpoint failover: channel "${normalizedConfig.name || channel.key}" `
+                + `endpoint "${entry.label || entry.id}" network error`
+                + (hasNextAttempt ? ", switching to next endpoint" : ", no endpoints left")
+            );
+            if (!hasNextAttempt) return lastResult;
             trackingState.retryCount += 1;
+            await sleep(backoffMs(attemptIndex));
         }
     }
 
-    const errorSummary = trackingState.errorSummary || "Upstream request failed after retries";
-    return {
-        response: c.text("Upstream request failed after retries", 502),
+    return lastResult ?? {
+        response: c.json(
+            { error: { message: "All endpoints failed", type: "server_error", code: "all_endpoints_failed" } },
+            502,
+        ),
         shouldFallback: true,
-        errorCode: "upstream_retries_exhausted",
-        errorSummary,
+        errorCode: "all_endpoints_failed",
+        errorSummary: trackingState.errorSummary || "All endpoints failed",
     };
 };
 

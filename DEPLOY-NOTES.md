@@ -208,3 +208,21 @@ test channel's model. Test data cleaned up afterwards; R2 bucket contains
 - Also fixed conditional-hooks crash risk in GatewayFeaturesSection.
 - Verified: typecheck + build clean, tests 54/54, console 200, /v1 JSON,
   /v1/models 401 unauth, Deep chat+stream 200 via temp token (deleted).
+
+## Update 2026-12-12: multi-endpoint failover + full rebuild to prod
+- Channel config: ordered `endpoints[]` ({id,label,endpoint,api_key,enabled});
+  legacy endpoint+api_keys migrate automatically (one entry per key). Routing
+  tries endpoints in order (healthy first); 429 (Retry-After, default 60s),
+  401/403 (15min auth cooldown), 5xx/network (30s) mark endpoint cooling in
+  D1 `endpoint_health` and switch to next endpoint, then next channel.
+  Streaming failover only before first byte. Health API:
+  GET /api/admin/channels/:key/endpoint-health,
+  POST .../endpoint-health/:id/reset. Console: Endpoints & keys rows with
+  status badges/test/reset/reorder.
+- Nihal approved preview UI; Phases 3/5/6/7/8 deployed to prod with this.
+  Preview redeploy: scripts/deploy_preview.py.
+- Verified live: console 200, /v1 JSON, /v1/models 401 unauth, temp channel
+  bad-key endpoint 401 -> auth_failed, good endpoint 200 (Deep upstream),
+  temp channel/token deleted, test log row purged. Tests 70/70.
+- Bug fix: type-only re-export in responses-stream-utils broke runtime import
+  under bun (export type now).

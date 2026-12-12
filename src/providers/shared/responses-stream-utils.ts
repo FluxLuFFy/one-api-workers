@@ -1,9 +1,11 @@
 import { Context } from "hono"
 import {
-    OpenAIResponsesResponse,
-    OpenAIResponsesStreamEvent,
     extractUsageFromResponse,
     estimateUsageFromBodies,
+} from "./usage-utils"
+import type {
+    OpenAIResponsesResponse,
+    OpenAIResponsesStreamEvent,
 } from "./usage-utils"
 
 export const processStreamData = async (
@@ -124,4 +126,5 @@ export const checkoutResponsesUsageData = async (
     }
 }
 
-export { OpenAIResponsesResponse, extractUsageFromResponse, estimateUsageFromBodies }
+export { extractUsageFromResponse, estimateUsageFromBodies }
+export type { OpenAIResponsesResponse }

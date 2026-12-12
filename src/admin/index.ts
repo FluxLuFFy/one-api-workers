@@ -3,7 +3,8 @@ import { fromHono } from 'chanfana';
 import { DBInitializeEndpoint } from "./db_api"
 import db from "../db"
 import {
-    ChannelGetEndpoint, ChannelUpsertEndpoint, ChannelDeleteEndpoint, ChannelFetchModelsEndpoint, ChannelDetectEndpoint
+    ChannelGetEndpoint, ChannelUpsertEndpoint, ChannelDeleteEndpoint, ChannelFetchModelsEndpoint, ChannelDetectEndpoint,
+    ChannelEndpointHealthEndpoint, ChannelEndpointHealthResetEndpoint
 } from "./channel_api"
 import {
     TokenListEndpoint, TokenUpsertEndpoint, TokenDeleteEndpoint, TokenResetUsageEndpoint
@@ -105,6 +106,8 @@ api.post("/api/admin/channel/:key", ChannelUpsertEndpoint)
 api.delete("/api/admin/channel/:key", ChannelDeleteEndpoint)
 api.post("/api/admin/channel/models/fetch", ChannelFetchModelsEndpoint)
 api.post("/api/admin/channel-detect", ChannelDetectEndpoint)
+api.get("/api/admin/channels/:key/endpoint-health", ChannelEndpointHealthEndpoint)
+api.post("/api/admin/channels/:key/endpoint-health/:endpointId/reset", ChannelEndpointHealthResetEndpoint)
 
 // Token management routes
 api.get("/api/admin/token", TokenListEndpoint)

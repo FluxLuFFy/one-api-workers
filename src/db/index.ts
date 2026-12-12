@@ -4,6 +4,7 @@ import { getSetting, saveSetting } from "../utils";
 import { sanitizeChannelConfig } from "../channel-config";
 import { listChannelRows, putChannelRow } from "../storage/r2-config";
 import { REQUEST_LOGS_SCHEMA } from "../analytics/usage-logger";
+import { ENDPOINT_HEALTH_SCHEMA } from "../endpoint-health";
 
 /**
  * Hybrid storage (2026-12-11): configuration data (channels, token configs,
@@ -15,6 +16,7 @@ import { REQUEST_LOGS_SCHEMA } from "../analytics/usage-logger";
  */
 const DB_INIT_QUERIES = `
 ${REQUEST_LOGS_SCHEMA}
+${ENDPOINT_HEALTH_SCHEMA}
 CREATE TABLE IF NOT EXISTS api_token_usage (
     key TEXT PRIMARY KEY,
     usage INTEGER DEFAULT 0,
